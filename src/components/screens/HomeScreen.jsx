@@ -1,7 +1,11 @@
 import { useState } from 'react';
 import { useGameStore } from '../../store/useGameStore';
+import styled from 'styled-components'; 
+
 
 const LOGO_SRC = '/assets/Logo_pantalla_1_transparent.png';
+
+
 
 export default function HomeScreen() {
   const setScreen = useGameStore((state) => state.setScreen);

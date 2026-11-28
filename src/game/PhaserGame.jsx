@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import Phaser from 'phaser';
 import Level1Scene from '../game/scenes/Level1Scene';
 import Level2Scene from '../game/scenes/Level2Scene';
+import Level3Scene from '../game/scenes/Level3Scene';
 import { EventBus } from '../game/EventBus';
 import { TATO_LINES } from '../game/data/level1Data';
 import { useGameStore } from '../store/useGameStore';
@@ -38,9 +39,13 @@ export default function PhaserGame() {
         mode: Phaser.Scale.FIT,
         autoCenter: Phaser.Scale.CENTER_BOTH,
       },
-      scene: nivelActual === 2
-    ? [Level2Scene]
-    : [Level1Scene],
+     
+    scene: nivelActual === 1
+      ?  [Level1Scene]
+      : nivelActual === 2
+     ? [Level2Scene]
+      : [Level3Scene],
+
     });
 
     gameRef.current = game;
