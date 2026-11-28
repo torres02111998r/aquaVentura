@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ArrowRight, Check } from 'lucide-react';
 import { useGameStore } from '../../store/useGameStore';
+import CharacterAvatar from '../common/CharacterAvatar';
 import SpeechBubble from './SpeechBubble';
 
 /**
@@ -13,42 +14,36 @@ const CAST = [
     name: 'Tato',
     role: 'Plomero jubilado',
     line: 'Con todo cerrado, la aguja no debería moverse.',
-    avatar: 'bg-av-blue-deep',
   },
   {
     id: 'luz',
     name: 'Luz',
     role: 'Mamá de los Ortiz',
     line: '¡Aquí no se desperdicia nada!',
-    avatar: 'bg-av-blue-button-alt',
   },
   {
     id: 'hernan',
     name: 'Hernán',
     role: 'Papá de los Ortiz',
     line: 'Yo lavo el patio con manguera, es más rápido.',
-    avatar: 'bg-av-blue-button',
   },
   {
     id: 'mateo',
     name: 'Mateo',
     role: 'Hijo, 10 años',
     line: 'Se me olvidó cerrar la llave otra vez.',
-    avatar: 'bg-[#0E76A8]',
   },
   {
     id: 'efrain',
     name: 'Efraín',
     role: 'Vecino de la moto',
     line: 'Vengo a lavar la moto, no tardo nada.',
-    avatar: 'bg-[#1557B0]',
   },
   {
     id: 'valentina',
     name: 'Valentina',
     role: 'Estudiante del apartamento',
     line: 'Mi ducha larga es lo único que me relaja.',
-    avatar: 'bg-[#0B6FA4]',
   },
 ];
 
@@ -80,7 +75,7 @@ export default function CastScreen() {
       </header>
 
       <section className="flex min-h-0 flex-1 items-center overflow-y-auto px-[clamp(12px,3vw,32px)] py-3">
-        <div className="mx-auto grid w-full max-w-4xl gap-3 lg:grid-cols-[minmax(0,17rem)_1fr]">
+        <div className="mx-auto my-auto grid w-full max-w-4xl gap-3 lg:grid-cols-[minmax(0,17rem)_1fr]">
           <form
             className="flex flex-col gap-2 rounded-2xl bg-white p-4 shadow-xl"
             onSubmit={handleSubmit}
@@ -97,7 +92,7 @@ export default function CastScreen() {
                 className="min-w-0 flex-1 rounded-xl bg-av-blue/10 px-3 py-2 font-body text-sm text-av-blue-deep outline-none placeholder:text-av-blue-deep/40 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-av-yellow"
                 value={draft}
                 onChange={(event) => setDraft(event.target.value)}
-                placeholder="Ej. Wil"
+                placeholder="Ej. perez, wilmer, mario etc"
                 maxLength={18}
                 autoComplete="off"
               />
@@ -121,9 +116,16 @@ export default function CastScreen() {
             {confirmed ? (
               <>
                 <SpeechBubble className="mx-auto w-full max-w-md">
-                  <p className="m-0 font-body text-[0.6rem] font-bold tracking-[0.16em] text-[#0E76A8] uppercase">
-                    {selected ? selected.name : 'Tato'}
-                  </p>
+                  <div className="flex items-center gap-2">
+                    <CharacterAvatar
+                      id={selected ? selected.id : 'tato'}
+                      name={selected ? selected.name : 'Tato'}
+                      size="xs"
+                    />
+                    <p className="m-0 font-body text-[0.6rem] font-bold tracking-[0.16em] text-[#0E76A8] uppercase">
+                      {selected ? selected.name : 'Tato'}
+                    </p>
+                  </div>
                   <p className="mt-1 mb-0 font-body text-sm leading-snug">
                     {selected
                       ? selected.line
@@ -131,14 +133,14 @@ export default function CastScreen() {
                   </p>
                 </SpeechBubble>
 
-                <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
                   {CAST.map((person) => {
                     const active = person.id === selectedId;
                     return (
                       <button
                         key={person.id}
                         type="button"
-                        className={`flex cursor-pointer flex-col items-center gap-1 rounded-xl p-2 transition-colors focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-av-yellow ${
+                        className={`flex cursor-pointer flex-col items-center gap-1 overflow-hidden rounded-xl p-2 transition-colors focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-av-yellow ${
                           active ? 'bg-white/25' : 'bg-white/10 hover:bg-white/20'
                         }`}
                         onClick={() =>
@@ -146,11 +148,12 @@ export default function CastScreen() {
                         }
                         aria-pressed={active}
                       >
-                        <span
-                          className={`grid size-9 place-items-center rounded-full font-display text-sm text-white shadow-[0_4px_10px_rgba(0,20,60,0.3)] ${person.avatar}`}
-                        >
-                          {person.name.charAt(0)}
-                        </span>
+                        <CharacterAvatar
+                          id={person.id}
+                          name={person.name}
+                          size="3xl"
+                          ring={active}
+                        />
                         <span className="font-body text-[0.6rem] font-semibold text-white">
                           {person.name}
                         </span>
