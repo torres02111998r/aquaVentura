@@ -1,4 +1,3 @@
-
 import { useEffect, useRef, useState } from 'react';
 import Phaser from 'phaser';
 import Level1Scene from '../game/scenes/Level1Scene';
@@ -48,6 +47,7 @@ export default function PhaserGame() {
     speaker: "Tato",
     text: TATO_LINES.intro,
   });
+  const [neighborOpen, setNeighborOpen] = useState(false);
   const [l1EstimateOpen, setL1EstimateOpen] = useState(false);
   const [l1Failed, setL1Failed] = useState(null);
 
@@ -127,6 +127,8 @@ export default function PhaserGame() {
 
     gameRef.current = game;
 
+    const onNeighbor = (open) => setNeighborOpen(Boolean(open));
+    EventBus.on("level3:neighbor", onNeighbor);
     const onMessage = (payload) => setMessage(payload);
     const onState = (payload) =>
       patchGame({
@@ -155,6 +157,7 @@ export default function PhaserGame() {
     EventBus.on("game:level1-failed", onL1Failed);
 
     return () => {
+      EventBus.off("level3:neighbor", onNeighbor);
       EventBus.off("game:message", onMessage);
       EventBus.off("game:state", onState);
       EventBus.off("game:complete", onComplete);
@@ -230,6 +233,9 @@ export default function PhaserGame() {
           size="sm"
           className="mt-0.5"
         />
+        {nivelActual === 3 && neighborOpen && (
+          <img src="/assets/level3/vecino.png" alt="Vecino saludando" className="h-16 w-24 shrink-0 rounded-xl border-2 border-white object-cover" />
+        )}
         <div className="min-w-0 flex-1">
           <span className="inline-block rounded-full bg-av-yellow px-2 py-0.5 font-display text-[0.58rem] tracking-[0.06em] text-[#1557B0] uppercase">
             {message.speaker}

@@ -66,7 +66,7 @@ export const useGameStore = create(
   persist(
     (set, get) => ({
       /** Navigation state. Not persisted: every session starts at the home screen. */
-      currentScreen: 'HOME',
+      currentScreen: 'HOME', // HOME
 
       setScreen: (screen) => {
         if (!SCREENS.includes(screen)) {
@@ -76,14 +76,14 @@ export const useGameStore = create(
         set({ currentScreen: screen });
       },
 
-      nivelActual: 1,
+      nivelActual: 1, // add 1
 
       setNivelActual: (nivel) => {
         set({ nivelActual: clampLevel(nivel) });
       },
 
       /** Inspector identity, captured in the cast screen. */
-      inspectorName: '',
+      inspectorName: '', // empthy
       setInspectorName: (name) => set({ inspectorName: String(name ?? '').trim() }),
 
       ...initialProgress,
@@ -139,12 +139,11 @@ export const useGameStore = create(
       /** Stores the best star result for a level, never downgrading it. */
       setEstrellas: (nivel, estrellas) => {
         const index = clampLevel(nivel) - 1;
-        const mejor = Math.min(Math.max(Math.trunc(estrellas), 0), 3);
+        const resultado = Math.min(Math.max(Math.trunc(estrellas), 0), 3);
         const estrellasPorNivel = [...get().estrellasPorNivel];
-        estrellasPorNivel[index] = Math.max(estrellasPorNivel[index] ?? 0, mejor);
+        estrellasPorNivel[index] = resultado;
         set({ estrellasPorNivel });
       },
-
       /** Adds awareness points (+10 detect, +20 repair, +15 estimate, +5 decision). */
       addPuntos: (cantidad) => {
         const delta = Number.isFinite(cantidad) ? Math.trunc(cantidad) : 0;

@@ -89,10 +89,10 @@ export default function MapScreen() {
       return;
     }
 
-    if (id === 2 || id === 4) {
+    if (id === 2 || id === 3 || id === 4) {
       setScreen("PLAYING");
       return;
-    }
+  }
 
     setNotice(`El nivel ${id} todavía está en construcción.`);
   };
