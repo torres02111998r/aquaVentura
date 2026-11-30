@@ -6,6 +6,10 @@ import {
   LEVEL4_LINES,
   PIEZA_NOMBRES,
 } from "../data/level4Data";
+import {
+  LAYOUT as L1_LAYOUT,
+  FURNITURE as L1_FURNITURE,
+} from "../data/level1Data";
 
 const DOOR_RANGE = 30;
 const METER_RANGE = 28;
@@ -13,6 +17,17 @@ const OBJ_RANGE = 70;
 const EXIT_X = 85;
 const BASE_SPEED = 185;
 const CRITICAL_SPEED = 215;
+
+/** Same proportions as Level 1: the Inspector stands 139 px tall indoors. */
+const PLAYER_HEIGHT = 139;
+/**
+ * Outdoors the street is drawn as a miniature set (a two-storey facade is
+ * ~145 px tall), so the Inspector keeps the height the level always used there.
+ */
+const PLAYER_STREET_HEIGHT = 60;
+/** Rhythmic squash while walking; feet stay pinned to the floor line. */
+const STEP_SQUASH = 0.012;
+const ORTIZ_ID = "ortiz";
 
 const STATUS_STYLE = {
   pending: { label: "PENDIENTE", bg: "#dc2626" },
@@ -27,10 +42,36 @@ export default class Level4Scene extends Phaser.Scene {
     super("Level4Scene");
   }
 
+  preload() {
+    this.failedLoads = new Set();
+
+    this.load.on("loaderror", (file) => {
+      if (file?.key) this.failedLoads.add(file.key);
+    });
+
+    const loadIfMissing = (key, path) => {
+      if (!this.textures.exists(key)) this.load.image(key, path);
+    };
+
+    // Inspector animado + casa de muñecas de la Casa Ortiz.
+    loadIfMissing("p_inspector", "/assets/portraits/inspector.png");
+    loadIfMissing("p_sheet", "/assets/portraits/inspector_sheet.png");
+    loadIfMissing("p_luz", "/assets/portraits/luz.png");
+    loadIfMissing("f_cocina", "/assets/furniture/cocina.png");
+    loadIfMissing("f_lavamanos", "/assets/furniture/lavamanos.png");
+    loadIfMissing("f_inodoro", "/assets/furniture/inodoro.png");
+    loadIfMissing("f_ducha", "/assets/furniture/ducha.png");
+  }
+
   create() {
     this.viewMode = "street"; // 'street' | 'house'
     this.activeHouse = null;
     this.lastHouseId = null;
+
+    // Casa Ortiz se dibuja como la casa de muñecas del Nivel 1.
+    this.ortizFloor = "ground"; // 'ground' | 'upper'
+    this.climbing = false;
+    this.stepPhase = 0;
 
     // Copia de las viviendas: el imprevisto agrega objetos y no debe
     // contaminar los datos originales (ni al reiniciar el nivel).
@@ -658,6 +699,7 @@ export default class Level4Scene extends Phaser.Scene {
     let bestDist = Infinity;
     this.houseInteractables.forEach((item) => {
       if (!this.isHidden(item)) return;
+      if (this.inOrtizDollhouse() && item.floor !== this.ortizFloor) return;
       const d = Math.abs(this.player.x - item.x);
       if (d <= OBJ_RANGE && d < bestDist) {
         best = item;
@@ -1123,6 +1165,7 @@ export default class Level4Scene extends Phaser.Scene {
   buildStreetScene() {
     this.clearHouseScene();
     this.viewMode = "street";
+    this.applyPlayerScale();
     this.activeHouse = null;
     this.streetNeedles = [];
     this.updateDecisionText();
@@ -1160,7 +1203,7 @@ export default class Level4Scene extends Phaser.Scene {
     this.updateHouseBadges();
 
     if (this.player) {
-      this.player.setPosition(70, floorY - 34);
+      this.player.setPosition(70, floorY);
     }
   }
 
@@ -1371,6 +1414,7 @@ export default class Level4Scene extends Phaser.Scene {
     // Funcion que dibuja la vivienda y sus objetos, y oculta la calle.
     this.streetGroup.setVisible(false);
     this.viewMode = "house";
+    this.applyPlayerScale();
     this.activeHouse = house;
     this.lastHouseId = house.id;
     this.updateDecisionText();
@@ -1383,6 +1427,19 @@ export default class Level4Scene extends Phaser.Scene {
   renderHouse(house, resetPlayer) {
     this.houseGroup.clear(true, true);
     this.houseInteractables = [];
+
+    // Casa Ortiz: misma casa de muñecas de dos pisos que el Nivel 1.
+    if (house.id === ORTIZ_ID) {
+      if (resetPlayer) {
+        this.ortizFloor = "ground";
+        this.setGroundY(L1_LAYOUT.lower.floorY);
+      }
+      this.renderOrtizDollhouse(house, resetPlayer);
+      return;
+    }
+
+    this.ortizFloor = "ground";
+    this.setGroundY(LEVEL4.world.floorY);
 
     const { width, floorY } = LEVEL4.world;
     const g = this.add.graphics().setDepth(1);
@@ -1453,8 +1510,499 @@ export default class Level4Scene extends Phaser.Scene {
     });
 
     if (resetPlayer) {
-      this.player.setPosition(135, floorY - 34);
+      this.player.setPosition(135, floorY);
     }
+  }
+
+  /* ------------------------------------ Casa Ortiz · casa de muñecas 2 pisos */
+
+  inOrtizDollhouse() {
+    return this.viewMode === "house" && this.activeHouse?.id === ORTIZ_ID;
+  }
+
+  /** En la casa Ortiz la salida es la puerta real de la casa, no el marco genérico. */
+  exitX() {
+    return this.inOrtizDollhouse() ? L1_LAYOUT.door.x : EXIT_X;
+  }
+
+  exitRange() {
+    return this.inOrtizDollhouse() ? 34 : DOOR_RANGE + 26;
+  }
+
+  onOrtizStairs() {
+    const { x1, x2 } = L1_LAYOUT.stairs;
+    return this.player.x >= x1 - 20 && this.player.x <= x2 + 20;
+  }
+
+  climbOrtizStairs() {
+    if (this.climbing) return;
+
+    this.climbing = true;
+    const p = this.player;
+    p.setVelocity(0, 0);
+    p.body.setAllowGravity(false);
+    p.setFlipX(false);
+    this.stopWalk();
+
+    this.tweens.add({
+      targets: p,
+      x: L1_LAYOUT.stairs.topX,
+      y: L1_LAYOUT.upper.floorY,
+      duration: 900,
+      ease: "Sine.easeInOut",
+      onComplete: () => {
+        this.ortizFloor = "upper";
+        this.setGroundY(L1_LAYOUT.upper.floorY);
+        p.body.setAllowGravity(true);
+        this.climbing = false;
+      },
+    });
+  }
+
+  descendOrtizStairs() {
+    if (this.climbing) return;
+
+    this.climbing = true;
+    const p = this.player;
+    p.setVelocity(0, 0);
+    p.body.setAllowGravity(false);
+    p.setFlipX(true);
+    this.stopWalk();
+
+    this.tweens.add({
+      targets: p,
+      x: L1_LAYOUT.stairs.baseX,
+      y: L1_LAYOUT.lower.floorY,
+      duration: 900,
+      ease: "Sine.easeInOut",
+      onComplete: () => {
+        this.ortizFloor = "ground";
+        this.setGroundY(L1_LAYOUT.lower.floorY);
+        p.body.setAllowGravity(true);
+        this.climbing = false;
+      },
+    });
+  }
+
+  /**
+   * Misma sección de casa de muñecas que Level1Scene: calle al costado, techo
+   * terracota, dos plantas, escalera funcional, muebles .png y Doña Luz.
+   */
+  renderOrtizDollhouse(house, resetPlayer) {
+    this.drawOrtizSky();
+    this.drawOrtizExterior();
+    this.drawOrtizHouse();
+    this.drawOrtizRoof();
+    this.drawOrtizStairs();
+    this.buildOrtizFurniture();
+    this.buildOrtizLuz();
+    this.buildOrtizObjects(house);
+
+    const title = this.add
+      .text(135, 44, "CASA ORTIZ · INTERIOR", {
+        fontFamily: '"Inter", sans-serif',
+        fontSize: "12px",
+        fontStyle: "bold",
+        color: "#0f172a",
+        backgroundColor: "#ffffffe6",
+        padding: { x: 8, y: 3 },
+      })
+      .setOrigin(0.5)
+      .setDepth(6);
+
+    const exitLabel = this.add
+      .text(L1_LAYOUT.door.x, 386, "SALIR", {
+        fontFamily: '"Inter", sans-serif',
+        fontSize: "10px",
+        fontStyle: "bold",
+        color: "#0f172a",
+      })
+      .setOrigin(0.5, 1)
+      .setDepth(6);
+
+    this.houseGroup.addMultiple([title, exitLabel]);
+
+    if (resetPlayer) {
+      // Entrar a la casa deja al Inspector adentro, junto a la puerta.
+      this.player.setPosition(
+        L1_LAYOUT.door.x + 24,
+        L1_LAYOUT.lower.floorY,
+      );
+    }
+  }
+
+  drawOrtizSky() {
+    const { width } = LEVEL4.world;
+    const g = this.add.graphics().setDepth(1);
+
+    g.fillGradientStyle(0x9cc9f7, 0x9cc9f7, 0xe2f0ff, 0xe2f0ff, 1);
+    g.fillRect(0, 0, L1_LAYOUT.exterior.width, L1_LAYOUT.streetY);
+
+    g.fillStyle(0xffffff, 0.6);
+    g.fillCircle(50, 88, 18);
+    g.fillCircle(72, 84, 22);
+    g.fillCircle(94, 90, 16);
+
+    g.fillStyle(0xbfe0c8, 0.75);
+    g.fillEllipse(58, 372, 190, 96);
+
+    // Vereda y calle.
+    g.fillStyle(0xcfd8e3, 1);
+    g.fillRect(0, L1_LAYOUT.streetY, width, 24);
+    g.fillStyle(0x8fa0b5, 1);
+    g.fillRect(0, L1_LAYOUT.streetY + 24, width, 40);
+    g.fillStyle(0xf4ce0f, 0.9);
+    g.fillRect(0, L1_LAYOUT.streetY + 42, width, 4);
+
+    g.lineStyle(1, 0xb6c3d2, 0.8);
+    for (let x = 0; x <= L1_LAYOUT.exterior.width; x += 26) {
+      g.lineBetween(x, L1_LAYOUT.streetY, x, L1_LAYOUT.streetY + 24);
+    }
+
+    this.houseGroup.add(g);
+  }
+
+  drawOrtizExterior() {
+    const g = this.add.graphics().setDepth(2);
+
+    // Cerco y árbol del costado.
+    g.fillStyle(0xe7d6bd, 1);
+    for (let x = 8; x <= L1_LAYOUT.exterior.width - 22; x += 22) {
+      g.fillRoundedRect(x, 440, 8, 36, 3);
+    }
+    g.fillRect(6, 452, L1_LAYOUT.exterior.width - 18, 5);
+
+    g.fillStyle(0x8a5a2b, 1);
+    g.fillRect(38, 420, 9, 56);
+    g.fillStyle(0x6fbf73, 1);
+    g.fillCircle(42, 404, 26);
+    g.fillCircle(24, 416, 17);
+    g.fillCircle(60, 416, 17);
+
+    g.fillStyle(0xffffff, 0.85);
+    g.fillRoundedRect(82, 348, 86, 17, 5);
+    this.houseGroup.add(g);
+
+    const plaque = this.add
+      .text(125, 356, "CASA ORTIZ", {
+        fontFamily: '"Inter", sans-serif',
+        fontSize: "9px",
+        fontStyle: "bold",
+        color: "#1557b0",
+      })
+      .setOrigin(0.5)
+      .setDepth(3);
+    this.houseGroup.add(plaque);
+  }
+
+  drawOrtizRoof() {
+    const { x1, x2, ridgeX, ridgeY, eaveY } = L1_LAYOUT.roof;
+    const g = this.add.graphics().setDepth(4);
+
+    g.fillStyle(0x6f3418, 0.28);
+    g.beginPath();
+    g.moveTo(x1 - 6, eaveY + 18);
+    g.lineTo(ridgeX, ridgeY + 16);
+    g.lineTo(x2 + 6, eaveY + 18);
+    g.closePath();
+    g.fillPath();
+
+    g.fillStyle(0xc4622d, 1);
+    g.beginPath();
+    g.moveTo(x1, eaveY);
+    g.lineTo(ridgeX, ridgeY);
+    g.lineTo(x2, eaveY);
+    g.closePath();
+    g.fillPath();
+
+    const rows = 9;
+    for (let row = 0; row < rows; row += 1) {
+      const t = (row + 1) / rows;
+      const y = ridgeY + t * (eaveY - ridgeY);
+      const half = t * (ridgeX - x1);
+      const start = ridgeX - half;
+      const end = ridgeX + half;
+      const offset = row % 2 === 0 ? 0 : 7;
+
+      for (let x = start + offset; x < end; x += 14) {
+        g.fillStyle(row % 2 === 0 ? 0xd97742 : 0xb9571f, 0.92);
+        g.beginPath();
+        g.arc(x, y, 7, 0, Math.PI, false);
+        g.closePath();
+        g.fillPath();
+      }
+    }
+
+    g.fillStyle(0x8a3f22, 1);
+    g.fillRect(ridgeX - 10, ridgeY - 2, 20, 10);
+    g.fillRect(x1 - 6, eaveY, x2 - x1 + 12, 12);
+    g.fillStyle(0xa84f28, 1);
+    g.fillRect(x1 - 6, eaveY, x2 - x1 + 12, 4);
+
+    // Chimenea.
+    g.fillStyle(0xa9562f, 1);
+    g.fillRect(720, 34, 34, 54);
+    g.fillStyle(0x7a3b1f, 1);
+    g.fillRect(714, 28, 46, 10);
+
+    this.houseGroup.add(g);
+  }
+
+  drawOrtizHouse() {
+    const g = this.add.graphics().setDepth(3);
+    const { house, upper, lower, slab, stairs } = L1_LAYOUT;
+
+    // Piso alto: baño con azulejos.
+    g.fillStyle(0xf4ecdf, 1);
+    g.fillRect(house.x, upper.wallTop, house.width, upper.height);
+    g.fillStyle(0xe7f3fb, 1);
+    g.fillRect(house.x, upper.wallTop, house.width, 74);
+
+    g.lineStyle(1, 0xcfe6f5, 0.9);
+    for (let x = house.x; x <= house.x + house.width; x += 26) {
+      g.lineBetween(x, upper.wallTop, x, upper.wallTop + 74);
+    }
+    for (let y = upper.wallTop; y <= upper.wallTop + 74; y += 18) {
+      g.lineBetween(house.x, y, house.x + house.width, y);
+    }
+
+    // Piso bajo: recibidor y cocina.
+    g.fillStyle(0xf8eeda, 1);
+    g.fillRect(house.x, lower.wallTop, house.width, lower.height);
+    g.fillStyle(0xf1e3c8, 1);
+    g.fillRect(470, lower.wallTop, 490, lower.height);
+
+    g.lineStyle(1, 0xe3d3b2, 0.8);
+    for (let x = 470; x <= 960; x += 30) {
+      g.lineBetween(x, lower.wallTop, x, lower.floorY);
+    }
+    for (let y = lower.wallTop; y <= lower.floorY; y += 26) {
+      g.lineBetween(470, y, 960, y);
+    }
+
+    // Losa con hueco de escalera.
+    g.fillStyle(0xd9c6a5, 1);
+    g.fillRect(house.x, slab.y, stairs.x1 - house.x, slab.height);
+    g.fillRect(stairs.x2, slab.y, 960 - stairs.x2, slab.height);
+    g.fillStyle(0xbfa982, 1);
+    g.fillRect(house.x, slab.y + slab.height - 4, stairs.x1 - house.x, 4);
+    g.fillRect(stairs.x2, slab.y + slab.height - 4, 960 - stairs.x2, 4);
+
+    // Divisiones.
+    g.fillStyle(0xc9b18d, 1);
+    g.fillRect(478, upper.wallTop, 6, upper.height);
+    g.fillRect(716, upper.wallTop, 6, upper.height);
+    g.fillRect(466, lower.wallTop, 6, lower.height);
+
+    // Zócalos.
+    g.fillStyle(0xb59a72, 1);
+    g.fillRect(house.x, upper.floorY - 6, house.width, 6);
+    g.fillRect(house.x, lower.floorY - 6, house.width, 6);
+
+    // Ventanas.
+    const drawWindow = (x, y) => {
+      g.fillStyle(0xbfe3ff, 1);
+      g.fillRoundedRect(x, y, 46, 42, 6);
+      g.lineStyle(3, 0xffffff, 1);
+      g.strokeRoundedRect(x, y, 46, 42, 6);
+      g.lineStyle(2, 0xffffff, 0.9);
+      g.lineBetween(x + 23, y, x + 23, y + 42);
+      g.lineBetween(x, y + 21, x + 46, y + 21);
+    };
+    drawWindow(house.x + 22, 198);
+    drawWindow(650, 198);
+
+    // Puerta y umbral.
+    const doorX = L1_LAYOUT.door.x;
+    g.fillStyle(0x8b5a2b, 1);
+    g.fillRoundedRect(doorX - 16, L1_LAYOUT.door.y, 32, L1_LAYOUT.door.height, 5);
+    g.fillStyle(0x6f4420, 1);
+    g.fillRoundedRect(
+      doorX - 10,
+      L1_LAYOUT.door.y + 6,
+      20,
+      L1_LAYOUT.door.height - 12,
+      4,
+    );
+    g.fillStyle(0xf4ce0f, 1);
+    g.fillCircle(doorX + 6, L1_LAYOUT.door.y + 44, 3);
+    g.fillStyle(0xb59a72, 1);
+    g.fillRect(doorX - 18, lower.floorY - 6, 40, 6);
+
+    // Alfombra del recibidor.
+    g.fillStyle(0xc98b6b, 0.35);
+    g.fillEllipse(house.x + 60, 470, 118, 16);
+
+    this.houseGroup.add(g);
+
+    const label = (x, y, text) => {
+      const t = this.add
+        .text(x, y, text, {
+          fontFamily: '"Inter", sans-serif',
+          fontSize: "10px",
+          fontStyle: "bold",
+          color: "#8a7455",
+        })
+        .setDepth(5)
+        .setAlpha(0.85);
+      this.houseGroup.add(t);
+    };
+    label(house.x + 12, 128, "LAVAMANOS");
+    label(494, 128, "INODORO");
+    label(730, 128, "DUCHA");
+    label(house.x + 12, 336, "RECIBIDOR");
+    label(486, 336, "COCINA");
+  }
+
+  drawOrtizStairs() {
+    const g = this.add.graphics().setDepth(6);
+    const { baseX, topX, baseY, topY, steps } = L1_LAYOUT.stairs;
+
+    const dx = (topX - baseX) / steps;
+    const dy = (topY - baseY) / steps;
+
+    for (let i = 0; i < steps; i += 1) {
+      const x = baseX + dx * i;
+      const y = baseY + dy * i;
+
+      g.fillStyle(0xa9793f, 1);
+      g.fillRect(x, y - 10, 24, 10);
+      g.fillStyle(0xc99a5c, 1);
+      g.fillRect(x, y - 14, 26, 6);
+    }
+
+    // Baranda.
+    g.lineStyle(4, 0x8a5a2b, 1);
+    g.lineBetween(baseX + 6, baseY - 74, topX + 6, topY - 74);
+    g.lineStyle(2, 0x8a5a2b, 1);
+    for (let i = 0; i <= steps; i += 1) {
+      const x = baseX + dx * i + 6;
+      const y = baseY + dy * i;
+      g.lineBetween(x, y - 70, x, y - 8);
+    }
+
+    this.houseGroup.add(g);
+  }
+
+  buildOrtizFurniture() {
+    L1_FURNITURE.forEach((item) => {
+      const ready =
+        this.textures.exists(item.key) && !this.failedLoads.has(item.key);
+
+      if (!ready) {
+        this.drawOrtizFurniturePlaceholder(item);
+        return;
+      }
+
+      const image = this.add
+        .image(item.x, item.baseY, item.key)
+        .setOrigin(0.5, 1)
+        .setDepth(10);
+      image.setScale(item.height / image.height);
+      this.houseGroup.add(image);
+    });
+  }
+
+  drawOrtizFurniturePlaceholder(item) {
+    const width = item.height * 0.9;
+    const g = this.add.graphics().setDepth(10);
+
+    g.fillStyle(0xe7d6bd, 1);
+    g.fillRoundedRect(
+      item.x - width / 2,
+      item.baseY - item.height,
+      width,
+      item.height,
+      10,
+    );
+    g.lineStyle(2, 0xb59a72, 1);
+    g.strokeRoundedRect(
+      item.x - width / 2,
+      item.baseY - item.height,
+      width,
+      item.height,
+      10,
+    );
+
+    const t = this.add
+      .text(item.x, item.baseY - item.height / 2, item.room.toUpperCase(), {
+        fontFamily: '"Inter", sans-serif',
+        fontSize: "11px",
+        fontStyle: "bold",
+        color: "#7a5c3a",
+      })
+      .setOrigin(0.5)
+      .setDepth(11);
+
+    this.houseGroup.addMultiple([g, t]);
+  }
+
+  buildOrtizLuz() {
+    // Doña Luz espera en la cocina, junto a la pileta que la preocupa: así la
+    // puerta y el pie de la escalera quedan libres para el Inspector.
+    const luzX = 600;
+    const luzY = L1_LAYOUT.lower.floorY;
+    const ready =
+      this.textures.exists("p_luz") && !this.failedLoads.has("p_luz");
+
+    if (ready) {
+      const luz = this.add
+        .image(luzX, luzY, "p_luz")
+        .setOrigin(0.5, 1)
+        .setDepth(19);
+      luz.setScale(138 / luz.height);
+      this.houseGroup.add(luz);
+      return;
+    }
+
+    const t = this.add
+      .text(luzX, luzY - 8, "Luz", {
+        fontFamily: '"Inter", sans-serif',
+        fontSize: "14px",
+        fontStyle: "bold",
+        color: "#1557b0",
+      })
+      .setOrigin(0.5, 1)
+      .setDepth(19);
+    this.houseGroup.add(t);
+  }
+
+  buildOrtizObjects(house) {
+    house.objects.forEach((obj) => {
+      const box = this.add
+        .rectangle(obj.x, obj.y, 36, 36, 0x0ea5e9)
+        .setStrokeStyle(2, 0x0f172a)
+        .setDepth(12);
+      const tag = this.add
+        .text(obj.x, obj.y - 26, "", {
+          fontFamily: '"Inter", sans-serif',
+          fontSize: "10px",
+          fontStyle: "bold",
+          color: "#0f172a",
+          backgroundColor: "#ffffffe6",
+          padding: { x: 5, y: 2 },
+        })
+        .setOrigin(0.5)
+        .setDepth(13);
+
+      this.houseGroup.addMultiple([box, tag]);
+
+      // Los puntos del Nivel 4 conservan sus coordenadas: la planta se deduce
+      // de la losa para que solo se puedan atender desde su piso.
+      const item = {
+        ...obj,
+        box,
+        tag,
+        floor: obj.y >= L1_LAYOUT.slab.y ? "ground" : "upper",
+      };
+      this.houseInteractables.push(item);
+      this.paintObject(item);
+
+      if (!this.isHidden(obj) && !this.identifiedIds.has(obj.id)) {
+        this.identifiedIds.add(obj.id);
+        this.log(`Identificado: ${obj.label} (${obj.litros} L)`);
+      }
+    });
   }
 
   // Color y texto de un objeto según su estado: oculto / pendiente / atendido
@@ -1484,12 +2032,17 @@ export default class Level4Scene extends Phaser.Scene {
     this.houseInteractables = [];
     this.streetGroup.setVisible(true);
     this.viewMode = "street";
+    this.applyPlayerScale();
     this.activeHouse = null;
+    this.ortizFloor = "ground";
+    this.climbing = false;
+    this.setGroundY(LEVEL4.world.floorY);
     this.updateDecisionText();
     this.updateHouseBadges();
     this.emitHud(); // Actualiza el hud del nivel 4
     // El jugador reaparece frente a la puerta de la casa de la que salió
-    this.player.setPosition(left?.doorX ?? 110, LEVEL4.world.floorY - 34);
+    this.player.body.setAllowGravity(true);
+    this.player.setPosition(left?.doorX ?? 110, LEVEL4.world.floorY);
     this.msg(LEVEL4_LINES.exitHouse);
   }
 
@@ -1549,23 +2102,176 @@ export default class Level4Scene extends Phaser.Scene {
     this.ground = this.add
       .rectangle(
         LEVEL4.world.width / 2,
-        LEVEL4.world.floorY + 3,
+        LEVEL4.world.floorY + 4,
         LEVEL4.world.width,
         8,
       )
       .setVisible(false);
     this.physics.add.existing(this.ground, true);
+    this.groundY = LEVEL4.world.floorY;
+  }
+
+  /** Mueve el piso sólido al nivel activo (calle, planta baja o piso alto). */
+  setGroundY(floorY) {
+    if (!this.ground) return;
+    this.groundY = floorY;
+    this.ground.setPosition(LEVEL4.world.width / 2, floorY + 4);
+    this.ground.body.updateFromGameObject();
   }
 
   buildPlayer() {
     this.buildGround();
+
+    const useSheet = this.buildWalkAnimation();
+    let key = "l4_inspector";
+    if (useSheet) {
+      key = this.playerSheetKey;
+    } else if (
+      this.textures.exists("p_inspector") &&
+      !this.failedLoads.has("p_inspector")
+    ) {
+      key = "p_inspector";
+    }
+
+    this.playerUsesSheet = useSheet;
     this.player = this.physics.add
-      .sprite(70, LEVEL4.world.floorY - 34, "l4_inspector")
+      .sprite(70, LEVEL4.world.floorY, key, useSheet ? 0 : undefined)
       .setDepth(20);
+
+    // Origen en los pies, igual que el Nivel 1: los frames comparten la misma
+    // línea de apoyo y el sprite se apoya exactamente en el piso.
+    this.player.setOrigin(0.5, 1);
+    const source = this.textures.get(key).getSourceImage();
+    const frameWidth = useSheet ? source.width / 4 : source.width;
+    const frameHeight = source.height;
+    this.playerFrameHeight = frameHeight;
+    this.baseScale = this.playerScale(this.viewMode);
+    this.player.setScale(this.baseScale);
+
+    this.player.body.setSize(frameWidth * 0.5, frameHeight);
+    this.player.body.setOffset(frameWidth * 0.25, 0);
     this.player.setCollideWorldBounds(true);
-    this.player.body.setSize(20, 60);
-    this.player.body.setOffset(8, 4);
     this.physics.add.collider(this.player, this.ground);
+  }
+
+  /**
+   * The Inspector is a fixed 139 px indoors (Level 1 proportions) and keeps the
+   * level's original 60 px outdoors, where the street is a miniature set.
+   */
+  playerScale(view) {
+    const height = view === "street" ? PLAYER_STREET_HEIGHT : PLAYER_HEIGHT;
+    return height / (this.playerFrameHeight || 1);
+  }
+
+  applyPlayerScale() {
+    if (!this.player || !this.playerFrameHeight) return;
+    this.baseScale = this.playerScale(this.viewMode);
+    this.player.setScale(this.baseScale);
+  }
+
+  /**
+   * The sheet has transparent padding below the feet on each pose. Repack the
+   * four poses onto one common foot baseline (same approach as Level1Scene).
+   */
+  buildWalkAnimation() {
+    const key = "p_sheet";
+    if (!this.textures.exists(key) || this.failedLoads.has(key)) return false;
+
+    const texture = this.textures.get(key);
+    const source = texture.getSourceImage();
+    if (!source?.width || !source?.height) return false;
+
+    const frameWidth = Math.floor(source.width / 4);
+    if (frameWidth < 16) return false;
+
+    const groundedKey = "p_sheet_grounded";
+    if (!this.textures.exists(groundedKey)) {
+      const measure = document.createElement("canvas");
+      measure.width = source.width;
+      measure.height = source.height;
+      const ctx = measure.getContext("2d", { willReadFrequently: true });
+      if (!ctx) return false;
+      ctx.drawImage(source, 0, 0);
+
+      const poses = [];
+      let cellWidth = 0;
+      let cellHeight = 0;
+
+      for (let i = 0; i < 4; i += 1) {
+        const { data } = ctx.getImageData(
+          i * frameWidth,
+          0,
+          frameWidth,
+          source.height,
+        );
+        let minX = frameWidth;
+        let minY = source.height;
+        let maxX = -1;
+        let maxY = -1;
+
+        for (let y = 0; y < source.height; y += 1) {
+          for (let x = 0; x < frameWidth; x += 1) {
+            if (data[(y * frameWidth + x) * 4 + 3] <= 8) continue;
+            minX = Math.min(minX, x);
+            maxX = Math.max(maxX, x);
+            minY = Math.min(minY, y);
+            maxY = Math.max(maxY, y);
+          }
+        }
+        if (maxY < 0) return false;
+
+        const width = maxX - minX + 1;
+        const height = maxY - minY + 1;
+        poses.push({ x: i * frameWidth + minX, y: minY, width, height });
+        cellWidth = Math.max(cellWidth, width);
+        cellHeight = Math.max(cellHeight, height);
+      }
+
+      const grounded = this.textures.createCanvas(
+        groundedKey,
+        cellWidth * 4,
+        cellHeight,
+      );
+      const target = grounded.context;
+      target.clearRect(0, 0, cellWidth * 4, cellHeight);
+      poses.forEach((pose, i) => {
+        target.drawImage(
+          source,
+          pose.x,
+          pose.y,
+          pose.width,
+          pose.height,
+          i * cellWidth + Math.round((cellWidth - pose.width) / 2),
+          cellHeight - pose.height,
+          pose.width,
+          pose.height,
+        );
+      });
+      grounded.refresh();
+    }
+
+    const grounded = this.textures.get(groundedKey);
+    const groundedSource = grounded.getSourceImage();
+    const cellWidth = groundedSource.width / 4;
+    const cellHeight = groundedSource.height;
+
+    for (let i = 0; i < 4; i += 1) {
+      if (!grounded.has(i)) {
+        grounded.add(i, 0, i * cellWidth, 0, cellWidth, cellHeight);
+      }
+    }
+
+    if (!this.anims.exists("inspector-walk")) {
+      this.anims.create({
+        key: "inspector-walk",
+        frames: [0, 1, 2, 3].map((frame) => ({ key: groundedKey, frame })),
+        frameRate: 10,
+        repeat: -1,
+      });
+    }
+
+    this.playerSheetKey = groundedKey;
+    return true;
   }
 
   buildInput() {
@@ -1574,6 +2280,7 @@ export default class Level4Scene extends Phaser.Scene {
       a: Phaser.Input.Keyboard.KeyCodes.A,
       d: Phaser.Input.Keyboard.KeyCodes.D,
       w: Phaser.Input.Keyboard.KeyCodes.W,
+      s: Phaser.Input.Keyboard.KeyCodes.S,
       e: Phaser.Input.Keyboard.KeyCodes.E,
       x: Phaser.Input.Keyboard.KeyCodes.X,
       m: Phaser.Input.Keyboard.KeyCodes.M,
@@ -1628,26 +2335,78 @@ export default class Level4Scene extends Phaser.Scene {
     });
   }
 
-  updatePlayerAnim() {
+  playWalk() {
+    if (!this.player) return;
+
+    if (this.playerUsesSheet) {
+      if (
+        !this.player.anims.isPlaying ||
+        this.player.anims.currentAnim?.key !== "inspector-walk"
+      ) {
+        this.player.play("inspector-walk", true);
+      }
+      return;
+    }
+
+    if (this.textures.exists("l4_walk_0")) {
+      this.player.anims.play("l4_walk", true);
+    }
+  }
+
+  stopWalk() {
+    if (!this.player) return;
+
+    const scale = this.baseScale ?? 1;
+    this.player.setScale(scale, scale);
+
+    if (this.playerUsesSheet) {
+      if (this.player.anims.isPlaying) this.player.stop();
+      if (this.player.frame.name !== 0) this.player.setFrame(0);
+      return;
+    }
+
+    if (this.textures.exists("l4_walk_0")) {
+      this.player.anims.stop();
+      if (this.player.texture.key !== "l4_inspector") {
+        this.player.setTexture("l4_inspector");
+      }
+    }
+  }
+
+  updatePlayerAnim(delta = 16) {
     const p = this.player;
+    if (!p) return;
+
     const onGround = p.body.blocked.down;
     const moving = Math.abs(p.body.velocity.x) > 10;
 
     if (!onGround) {
-      if (p.texture.key !== "l4_jump") {
+      if (this.playerUsesSheet) {
+        if (p.anims.isPlaying) p.anims.stop();
+        if (p.frame.name !== 0) p.setFrame(0);
+      } else if (p.texture.key !== "l4_jump") {
         p.anims.stop();
         p.setTexture("l4_jump");
       }
     } else if (moving) {
       p.anims.timeScale = this.decisionCritical ? 1.3 : 1; // en estado crítico, pasos más rápidos
-      p.anims.play("l4_walk", true);
-    } else if (p.texture.key !== "l4_inspector") {
-      p.anims.stop();
-      p.setTexture("l4_inspector");
+      this.playWalk();
+    } else {
+      this.stopWalk();
+    }
+
+    // Balanceo de paso: un squash mínimo anclado en los pies, sin despegarlos
+    // de la línea del piso.
+    const base = this.baseScale ?? 1;
+    if (onGround && moving) {
+      this.stepPhase += delta * 0.017;
+      p.setScale(base, base * (1 + Math.sin(this.stepPhase) * STEP_SQUASH));
+    } else if (p.scaleX !== base || p.scaleY !== base) {
+      p.setScale(base, base);
     }
   }
 
-  update(time) {
+  update(time, delta) {
     if (!this.player) return;
 
     this.animateNeedles(time);
@@ -1665,9 +2424,15 @@ export default class Level4Scene extends Phaser.Scene {
       );
     }
 
+    if (this.climbing) {
+      this.player.setVelocityX(0);
+      this.prompt.setVisible(false);
+      return;
+    }
+
     if (this.awaitingEstimate || this.levelEnded || this.busy) {
       this.player.setVelocityX(0);
-      this.updatePlayerAnim();
+      this.updatePlayerAnim(delta);
       this.prompt.setVisible(false);
       return;
     }
@@ -1686,10 +2451,33 @@ export default class Level4Scene extends Phaser.Scene {
       this.player.setVelocityX(0);
     }
 
-    const jump =
+    // En la casa Ortiz el piso alto no comparte el ancho de la calle.
+    if (this.inOrtizDollhouse()) {
+      const minX = this.ortizFloor === "upper" ? 240 : 36;
+      this.player.x = Phaser.Math.Clamp(this.player.x, minX, 930);
+    }
+
+    // W/Arriba sube por las escaleras y S/Abajo baja. Fuera de las escaleras
+    // W/Arriba conserva el salto de la calle.
+    const upPressed =
       Phaser.Input.Keyboard.JustDown(this.keys.w) ||
       Phaser.Input.Keyboard.JustDown(this.cursors.up);
-    if (jump && this.player.body.blocked.down) {
+    const downPressed =
+      Phaser.Input.Keyboard.JustDown(this.keys.s) ||
+      Phaser.Input.Keyboard.JustDown(this.cursors.down);
+
+    if (this.inOrtizDollhouse() && this.onOrtizStairs()) {
+      if (this.ortizFloor === "ground" && upPressed) {
+        this.climbOrtizStairs();
+        return;
+      }
+      if (this.ortizFloor === "upper" && downPressed) {
+        this.descendOrtizStairs();
+        return;
+      }
+    }
+
+    if (upPressed && this.player.body.blocked.down) {
       this.player.setVelocityY(-420);
     }
 
@@ -1699,7 +2487,7 @@ export default class Level4Scene extends Phaser.Scene {
     ) {
       this.startHouseScan();
     }
-    this.updatePlayerAnim();
+    this.updatePlayerAnim(delta);
     this.handlePromptAndAction();
   }
 
@@ -1752,10 +2540,16 @@ export default class Level4Scene extends Phaser.Scene {
     }
 
     /* ---- interior: salida y objetos ---- */
-    if (Math.abs(px - EXIT_X) <= DOOR_RANGE + 26) {
+    const exitX = this.exitX();
+    const canExit =
+      !this.inOrtizDollhouse() || this.ortizFloor === "ground";
+    if (canExit && Math.abs(px - exitX) <= this.exitRange()) {
+      // En la casa Ortiz la puerta tiene su propio rótulo "SALIR": el aviso sube
+      // para no taparlo ni tapar el nombre del recibidor.
+      const promptY = this.inOrtizDollhouse() ? floorY - 124 : floorY - 92;
       this.prompt
         .setText("E · Salir")
-        .setPosition(EXIT_X, floorY - 92)
+        .setPosition(exitX, promptY)
         .setVisible(true);
       if (pressedE) this.returnToStreet();
       return;
@@ -1764,6 +2558,7 @@ export default class Level4Scene extends Phaser.Scene {
     let nearObj = null;
     let nearDist = Infinity;
     this.houseInteractables.forEach((o) => {
+      if (this.inOrtizDollhouse() && o.floor !== this.ortizFloor) return;
       const d = Math.abs(px - o.x);
       if (d <= OBJ_RANGE && d < nearDist) {
         nearObj = o;
@@ -1772,7 +2567,15 @@ export default class Level4Scene extends Phaser.Scene {
     });
 
     if (!nearObj) {
-      this.prompt.setVisible(false);
+      // Escalera funcional de la casa Ortiz.
+      if (this.inOrtizDollhouse() && this.onOrtizStairs()) {
+        this.prompt
+          .setText(this.ortizFloor === "ground" ? "W · Subir" : "S · Bajar")
+          .setPosition(px, this.player.y - 150)
+          .setVisible(true);
+      } else {
+        this.prompt.setVisible(false);
+      }
       return;
     }
 

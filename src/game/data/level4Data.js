@@ -168,7 +168,8 @@ export const LEVEL4_HOUSES = [
     width: 210,
     wallColor: 0xe6f0f7,
     trimColor: 0x1557b0,
-    roofColor: 0x1d70b8,
+    // Techo terracota, igual que la casa Ortiz del Nivel 1.
+    roofColor: 0xc4622d,
     needleSpeed: "lenta",
     needleIntensity: 0.25,
     incidentX: 700,
