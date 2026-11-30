@@ -9,7 +9,7 @@ export const LEVEL4 = {
   horaAlertaRojaMin: 11 * 60 + 30, // 11:30 (690)
   horaImprevistoMin: 10 * 60, // 10:00 (600)
   horaCorteMin: 12 * 60, // 12:00 (720)
-  msPorHoraSimulada: 60000, // 1 minuto real por hora simulada (4 min total)
+  msPorMinutoSimulado: 480, // 0,48 s reales por minuto: 08:00 → 12:00 en ~1:55
 
   // Tiempos reales (segundos)
   decisionWindowSeconds: 10,
@@ -37,7 +37,7 @@ export const LEVEL4 = {
   cargasDetector: 2,
   piezasKit: {
     empaque: 2,
-    flotador: 2,
+    flotador: 3,
     cinta: 1,
     abrazadera: 0,
   },
@@ -168,7 +168,8 @@ export const LEVEL4_HOUSES = [
     width: 210,
     wallColor: 0xe6f0f7,
     trimColor: 0x1557b0,
-    roofColor: 0x1d70b8,
+    // Techo terracota, igual que la casa Ortiz del Nivel 1.
+    roofColor: 0xc4622d,
     needleSpeed: "lenta",
     needleIntensity: 0.25,
     incidentX: 700,
@@ -178,11 +179,26 @@ export const LEVEL4_HOUSES = [
         id: "ort_llave",
         label: "Llave reabierta por Mateo",
         accion: "Instalar empaque",
-        x: 480,
-        y: 398,
+        // Sobre el mueble de cocina, no en un cuadrado prototipo.
+        x: 690,
+        y: 392,
         kind: "leak", // el diseño lo pide como reparación con empaque
         litros: 15,
         piezaCorrecta: "empaque",
+        furnitureKey: "f_cocina",
+      },
+      {
+        id: "ort_rebose",
+        label: "Rebose nuevo",
+        accion: "Instalar flotador",
+        // Planta alta, sobre el inodoro: gotea hasta que se repare.
+        x: 590,
+        y: 226,
+        kind: "overflow",
+        litros: 20,
+        piezaCorrecta: "flotador",
+        furnitureKey: "f_inodoro",
+        gotea: true,
       },
     ],
   },

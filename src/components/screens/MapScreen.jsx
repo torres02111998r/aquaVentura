@@ -129,12 +129,15 @@ export default function MapScreen() {
       <section className="flex min-h-0 flex-1 flex-col justify-between gap-2 px-[clamp(12px,3vw,32px)] py-3">
         <div className="grid grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-4">
           {/* Provisional: todos los niveles quedan desbloqueados. */}
-          {LEVELS.map((level, index) => (
+          {LEVELS.map((level) => (
             <LevelHouse
               key={level.id}
               level={level}
               unlocked
-              stars={estrellasPorNivel[index] ?? 0}
+              stars={Math.min(
+                Math.max(estrellasPorNivel[level.id - 1] ?? 0, 0),
+                3,
+              )}
               onPlay={() => playLevel(level.id)}
             />
           ))}
