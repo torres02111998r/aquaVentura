@@ -1,5 +1,6 @@
 import Phaser from "phaser";
 import { EventBus } from "../EventBus";
+import { useGameStore } from "../../store/useGameStore";
 import {
   LEVEL4,
   LEVEL4_HOUSES,
@@ -517,7 +518,7 @@ export default class Level4Scene extends Phaser.Scene {
   /* ------------------------------------------------------------------ reloj */
 
   startSimClock() {
-    const msPerSimMinute = LEVEL4.msPorHoraSimulada / 60;
+    const msPerSimMinute = LEVEL4.msPorMinutoSimulado;
     this.clockEvent = this.time.addEvent({
       delay: msPerSimMinute,
       loop: true,
@@ -893,6 +894,9 @@ export default class Level4Scene extends Phaser.Scene {
     if (finalRiver > LEVEL4.umbralTresEstrellas) stars = 3;
     else if (finalRiver > LEVEL4.umbralDosEstrellas) stars = 2;
     else if (finalRiver > LEVEL4.umbralDerrota) stars = 1;
+
+    // Persiste el resultado por levelId para que el mapa lo muestre tras recargar.
+    useGameStore.getState().setEstrellas(LEVEL4.id, stars);
 
     const allObjects = this.houses.flatMap((h) => h.objects);
     const solved = allObjects.filter((o) => this.attendedIds.has(o.id));
@@ -1424,7 +1428,15 @@ export default class Level4Scene extends Phaser.Scene {
     this.msg(LEVEL4_LINES.enterHouse(house.name));
   }
 
+  clearOrtizEffects() {
+    this.houseInteractables.forEach((item) => {
+      if (item.marker) this.tweens.killTweensOf(item.marker);
+      if (item.puddle) this.tweens.killTweensOf(item.puddle);
+    });
+  }
+
   renderHouse(house, resetPlayer) {
+    this.clearOrtizEffects();
     this.houseGroup.clear(true, true);
     this.houseInteractables = [];
 
@@ -1885,12 +1897,20 @@ export default class Level4Scene extends Phaser.Scene {
   }
 
   buildOrtizFurniture() {
+    this.ortizFurniture = new Map();
     L1_FURNITURE.forEach((item) => {
       const ready =
         this.textures.exists(item.key) && !this.failedLoads.has(item.key);
 
       if (!ready) {
         this.drawOrtizFurniturePlaceholder(item);
+        this.ortizFurniture.set(item.key, {
+          key: item.key,
+          x: item.x,
+          baseY: item.baseY,
+          height: item.height,
+          width: item.height * 0.9,
+        });
         return;
       }
 
@@ -1900,6 +1920,14 @@ export default class Level4Scene extends Phaser.Scene {
         .setDepth(10);
       image.setScale(item.height / image.height);
       this.houseGroup.add(image);
+      this.ortizFurniture.set(item.key, {
+        key: item.key,
+        x: item.x,
+        baseY: item.baseY,
+        height: image.displayHeight,
+        width: image.displayWidth,
+        image,
+      });
     });
   }
 
@@ -1969,12 +1997,33 @@ export default class Level4Scene extends Phaser.Scene {
 
   buildOrtizObjects(house) {
     house.objects.forEach((obj) => {
-      const box = this.add
-        .rectangle(obj.x, obj.y, 36, 36, 0x0ea5e9)
-        .setStrokeStyle(2, 0x0f172a)
+      // La planta se deduce de la losa: cada punto solo se atiende desde su piso.
+      const floor = obj.y >= L1_LAYOUT.slab.y ? "ground" : "upper";
+      const furnitureKey =
+        obj.furnitureKey ?? (floor === "upper" ? "f_inodoro" : "f_cocina");
+      const furniture = this.ortizFurniture?.get(furnitureKey);
+      const x = obj.x ?? furniture?.x ?? 690;
+      const y =
+        obj.y ??
+        (furniture ? furniture.baseY - furniture.height / 2 : 392);
+
+      // El punto interactivo vive sobre el mueble real: no hay cuadros prototipo.
+      const marker = this.add
+        .circle(x, y, 13, 0x38bdf8, 0.14)
+        .setStrokeStyle(2, 0x0284c7, 0.85)
         .setDepth(12);
+      const markerTween = this.tweens.add({
+        targets: marker,
+        alpha: 0.4,
+        scale: 1.18,
+        duration: 1200,
+        yoyo: true,
+        repeat: -1,
+        ease: "Sine.easeInOut",
+      });
+
       const tag = this.add
-        .text(obj.x, obj.y - 26, "", {
+        .text(x, y - 30, "", {
           fontFamily: '"Inter", sans-serif',
           fontSize: "10px",
           fontStyle: "bold",
@@ -1985,15 +2034,48 @@ export default class Level4Scene extends Phaser.Scene {
         .setOrigin(0.5)
         .setDepth(13);
 
-      this.houseGroup.addMultiple([box, tag]);
+      // Reboses: charco animado bajo el mueble y gotas que caen hasta repararlo.
+      let puddle = null;
+      let dripY = y;
+      if (obj.kind === "overflow" || obj.gotea) {
+        dripY = (furniture?.baseY ?? L1_LAYOUT.upper.floorY) - 2;
+        puddle = this.add
+          .ellipse(
+            x,
+            dripY,
+            Math.min((furniture?.width ?? 100) * 0.7, 110),
+            14,
+            0x38bdf8,
+            0.32,
+          )
+          .setDepth(11)
+          .setVisible(false);
+        this.tweens.add({
+          targets: puddle,
+          alpha: { from: 0.2, to: 0.44 },
+          duration: 1600,
+          yoyo: true,
+          repeat: -1,
+          ease: "Sine.easeInOut",
+        });
+      }
 
-      // Los puntos del Nivel 4 conservan sus coordenadas: la planta se deduce
-      // de la losa para que solo se puedan atender desde su piso.
+      this.houseGroup.addMultiple(
+        puddle ? [puddle, marker, tag] : [marker, tag],
+      );
+
       const item = {
         ...obj,
-        box,
+        x,
+        y,
+        floor,
+        furnitureKey,
+        furniture,
+        marker,
+        markerTween,
         tag,
-        floor: obj.y >= L1_LAYOUT.slab.y ? "ground" : "upper",
+        puddle,
+        dripY,
       };
       this.houseInteractables.push(item);
       this.paintObject(item);
@@ -2005,7 +2087,39 @@ export default class Level4Scene extends Phaser.Scene {
     });
   }
 
-  // Color y texto de un objeto según su estado: oculto / pendiente / atendido
+  /** Gotas del rebose de Casa Ortiz, mientras siga sin reparar. */
+  updateOrtizDrips(delta) {
+    if (!this.inOrtizDollhouse()) return;
+    this.ortizDripAccum = (this.ortizDripAccum ?? 0) + delta;
+    if (this.ortizDripAccum < 460) return;
+    this.ortizDripAccum = 0;
+
+    this.houseInteractables.forEach((item) => {
+      if (!item.puddle || !item.puddle.visible) return;
+      const drop = this.add
+        .ellipse(
+          item.x + Phaser.Math.Between(-9, 9),
+          item.y + 6,
+          4,
+          9,
+          0x38bdf8,
+          0.9,
+        )
+        .setDepth(12);
+      this.houseGroup.add(drop);
+      this.tweens.add({
+        targets: drop,
+        y: item.dripY,
+        alpha: 0,
+        duration: Phaser.Math.Between(650, 900),
+        ease: "Quad.easeIn",
+        onComplete: () => drop.destroy(),
+      });
+    });
+  }
+
+  // Color y texto de un objeto según su estado: oculto / pendiente / atendido.
+  // Las viviendas genéricas usan su cuadro; Casa Ortiz resalta el mueble real.
   paintObject(item) {
     const done = this.attendedIds.has(item.id);
     const hidden = this.isHidden(item);
@@ -2015,7 +2129,13 @@ export default class Level4Scene extends Phaser.Scene {
     else if (hidden) color = 0x64748b;
     else if (item.kind === "leak" || item.kind === "overflow") color = 0x0284c7;
 
-    item.box.setFillStyle(color);
+    if (item.box) {
+      item.box.setFillStyle(color);
+    } else if (item.marker) {
+      item.marker.setVisible(!done);
+      item.marker.setStrokeStyle(2, color, 0.85);
+    }
+    if (item.puddle) item.puddle.setVisible(!done && !hidden);
 
     const hint =
       !hidden && !done && item.piezaCorrecta ? ` [${item.piezaCorrecta}]` : "";
@@ -2028,6 +2148,7 @@ export default class Level4Scene extends Phaser.Scene {
     if (this.busy || this.levelEnded) return;
     const left = this.activeHouse;
 
+    this.clearOrtizEffects();
     this.houseGroup.clear(true, true);
     this.houseInteractables = [];
     this.streetGroup.setVisible(true);
@@ -2047,6 +2168,7 @@ export default class Level4Scene extends Phaser.Scene {
   }
 
   clearHouseScene() {
+    this.clearOrtizEffects();
     this.houseGroup.clear(true, true);
     this.houseInteractables = [];
   }
@@ -2410,6 +2532,7 @@ export default class Level4Scene extends Phaser.Scene {
     if (!this.player) return;
 
     this.animateNeedles(time);
+    this.updateOrtizDrips(delta);
 
     if (this.guideArrow && this.guideArrow.visible) {
       this.guideArrow.y = this.guideBaseY + Math.sin(time * 0.008) * 6;

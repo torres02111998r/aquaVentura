@@ -138,10 +138,15 @@ export const useGameStore = create(
 
       /** Stores the best star result for a level, never downgrading it. */
       setEstrellas: (nivel, estrellas) => {
+        if (!Number.isFinite(estrellas)) return;
         const index = clampLevel(nivel) - 1;
         const resultado = Math.min(Math.max(Math.trunc(estrellas), 0), 3);
         const estrellasPorNivel = [...get().estrellasPorNivel];
-        estrellasPorNivel[index] = resultado;
+        // El mejor resultado gana: repetir un nivel nunca lo empeora.
+        estrellasPorNivel[index] = Math.max(
+          estrellasPorNivel[index] ?? 0,
+          resultado,
+        );
         set({ estrellasPorNivel });
       },
       /** Adds awareness points (+10 detect, +20 repair, +15 estimate, +5 decision). */
