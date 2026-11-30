@@ -8,6 +8,14 @@ import { useGameStore } from '../../store/useGameStore';
 /**
  * Repair kit. React decides whether the chosen piece is right, updates the
  * inventory and tells the scene the outcome. The scene only plays the result.
+ *
+ * Nivel 1: usa KIT_PIECES + LEAKS + el inventario del store (como siempre).
+ * Nivel 2: la escena manda en el payload:
+ *   - pieces:   [{ id, name, stock }]  herramientas encontradas
+ *   - correct:  id de la pieza correcta
+ *   - hint:     pista si se equivoca
+ *   - hideExit: oculta "Salir al mapa"
+ * En ese caso NO se gasta nada del store (las herramientas no se consumen).
  */
 export default function RepairKitModal() {
   const [request, setRequest] = useState(null);
@@ -53,6 +61,16 @@ export default function RepairKitModal() {
 
   if (!request) return null;
 
+  // ¿Las piezas vienen de la escena (Nivel 2) o del store (Nivel 1)?
+  const custom = Array.isArray(request.pieces);
+  const pieces = custom
+    ? request.pieces
+    : KIT_PIECES.map((piece) => ({
+        id: piece.id,
+        name: piece.name,
+        stock: piezasKit[piece.id] ?? 0,
+      }));
+
   const closeModal = () => {
     EventBus.emit('game:repair-result', {
       objectId: request.objectId,
@@ -63,17 +81,19 @@ export default function RepairKitModal() {
   };
 
   const handlePick = (pieceId) => {
-    if ((piezasKit[pieceId] ?? 0) <= 0) {
+    const stock = pieces.find((piece) => piece.id === pieceId)?.stock ?? 0;
+    if (stock <= 0) {
       setHint(TATO_LINES.noStock);
       return;
     }
 
     const leak = LEAKS.find((item) => item.id === request.objectId) ?? null;
-    const isRealLeak = request.kind === 'leak' && Boolean(leak);
-    const isCorrect = isRealLeak && leak.piezaCorrecta === pieceId;
+    const isRealLeak = request.kind === 'leak' && (custom || Boolean(leak));
+    const correctId = request.correct ?? leak?.piezaCorrecta;
+    const isCorrect = isRealLeak && correctId === pieceId;
 
     if (isCorrect) {
-      consumePiece(pieceId, false);
+      if (!custom) consumePiece(pieceId, false);
       addPuntos(20);
       EventBus.emit('game:repair-result', {
         objectId: request.objectId,
@@ -88,14 +108,14 @@ export default function RepairKitModal() {
       return;
     }
 
-    consumePiece(pieceId, true);
+    if (!custom) consumePiece(pieceId, true);
     EventBus.emit('game:repair-result', {
       objectId: request.objectId,
       success: false,
       pieceId,
     });
 
-    if (isRealLeak) setHint(leak.hint);
+    if (isRealLeak) setHint(request.hint ?? leak?.hint ?? TATO_LINES.wrongPiece);
     else if (request.kind === 'false') setHint(FALSE_ALARM.hint);
     else setHint(TATO_LINES.wrongPiece);
   };
@@ -147,8 +167,8 @@ export default function RepairKitModal() {
         </div>
 
         <div className="mt-3 grid grid-cols-2 gap-2">
-          {KIT_PIECES.map((piece) => {
-            const stock = piezasKit[piece.id] ?? 0;
+          {pieces.map((piece) => {
+            const stock = piece.stock ?? 0;
             const empty = stock <= 0;
 
             return (
@@ -183,18 +203,23 @@ export default function RepairKitModal() {
               Tato
             </p>
             <p className="mt-0.5 mb-0 font-body text-[0.72rem] leading-snug text-av-blue-deep">
-              {hint || 'Elige la pieza correcta. Una pieza mal puesta se pierde.'}
+              {hint ||
+                (custom
+                  ? 'Elige la herramienta correcta para esta fuga.'
+                  : 'Elige la pieza correcta. Una pieza mal puesta se pierde.')}
             </p>
           </div>
         </div>
 
-        <button
-          type="button"
-          className="mt-3 cursor-pointer font-body text-[0.66rem] font-semibold text-av-blue-deep/50 underline underline-offset-2 transition-colors hover:text-av-blue-deep focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-av-yellow"
-          onClick={handleExit}
-        >
-          Salir al mapa
-        </button>
+        {!request.hideExit && (
+          <button
+            type="button"
+            className="mt-3 cursor-pointer font-body text-[0.66rem] font-semibold text-av-blue-deep/50 underline underline-offset-2 transition-colors hover:text-av-blue-deep focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-av-yellow"
+            onClick={handleExit}
+          >
+            Salir al mapa
+          </button>
+        )}
       </div>
     </div>
   );

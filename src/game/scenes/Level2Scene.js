@@ -1,10 +1,14 @@
 import Phaser from 'phaser';
+// Ajusta esta ruta según dónde esté tu escena (la misma que usa el Nivel 1)
+import { EventBus } from '../EventBus';
 
 const HERRAMIENTAS = ['shovel', 'pliers', 'key', 'key1', 'pica', 'club', 'marhsy'];
 const NOMBRES = {
     shovel: 'la pala', pliers: 'el alicate', key: 'la llave',
     key1: 'la llave de tubo', pica: 'la pica', club: 'el martillo', marhsy: 'el destornillador'
 };
+
+const capitalizar = (t) => t.charAt(0).toUpperCase() + t.slice(1);
 
 export default class Level2Scene extends Phaser.Scene {
 
@@ -14,10 +18,9 @@ export default class Level2Scene extends Phaser.Scene {
 
     preload() {
         // Personajes
-        this.load.image('dog', '/assets/Characters/dog.png');
-        this.load.image('efrain', '/assets/Characters/efrain.png');
-        this.load.image('luz', '/assets/Characters/luz.png');
-        this.load.image('tato', '/assets/Characters/tato.png');
+        this.load.image('efrain', '/assets/portraits/efrain.png');
+        this.load.image('luz', '/assets/portraits/luz.png');
+        this.load.image('tato', '/assets/portraits/inspector.png');
 
         // Plantas
         this.load.image('bush1', '/assets/Plants/bush1.png');
@@ -51,6 +54,10 @@ export default class Level2Scene extends Phaser.Scene {
         this.terminado = false;
         this.grifo = { x: 60, y: 250 };
 
+        // Estado del modal de reparación
+        this.modalAbierto = false;
+        this.reparacionPendiente = null;
+
         // Tato solo camina por el patio (no por el cielo del dibujo)
         this.physics.world.setBounds(0, 170, 960, 300);
 
@@ -62,6 +69,7 @@ export default class Level2Scene extends Phaser.Scene {
         this.crearGrifoYManguera();
         this.crearTato();
         this.crearHUD();
+        this.conectarModal();
         this.actualizarHUD();
 
         this.mostrarMensaje('Busca herramientas bajo árboles y arbustos. Mueve a Tato con WASD/flechas y usa [E].', 6000);
@@ -70,6 +78,59 @@ export default class Level2Scene extends Phaser.Scene {
         this.time.addEvent({
             delay: 1000, loop: true,
             callback: () => { if (this.manguera) { this.litros += 1; this.actualizarHUD(); } }
+        });
+    }
+
+    // =====================================
+    // MODAL DE REPARACIÓN (React)
+    // =====================================
+    conectarModal() {
+        // El modal responde por este evento: éxito o cancelación
+        this.onResultadoReparacion = ({ objectId, success, cancel }) => {
+            const p = this.reparacionPendiente;
+            if (!p || p.id !== objectId) return;
+
+            if (success) {
+                this.modalAbierto = false;
+                this.reparacionPendiente = null;
+                p.alExito();
+            } else if (cancel) {
+                this.modalAbierto = false;
+                this.reparacionPendiente = null;
+            }
+            // Pieza equivocada: el modal sigue abierto mostrando la pista
+        };
+        EventBus.on('game:repair-result', this.onResultadoReparacion);
+
+        // Al salir de la escena: limpiar el evento y cerrar el modal
+        this.events.once('shutdown', () => {
+            EventBus.off('game:repair-result', this.onResultadoReparacion);
+            EventBus.emit('game:repair-close');
+        });
+    }
+
+    abrirKit({ id, label, correcta, hint, alExito }) {
+        if (this.inv.size === 0) {
+            this.mostrarMensaje('Primero busca herramientas bajo árboles y arbustos.');
+            return;
+        }
+
+        // Solo se ofrecen las herramientas que Tato ya encontró
+        const pieces = HERRAMIENTAS
+            .filter((h) => this.inv.has(h))
+            .map((h) => ({ id: h, name: capitalizar(NOMBRES[h]), stock: 1 }));
+
+        this.reparacionPendiente = { id, alExito };
+        this.modalAbierto = true;
+
+        EventBus.emit('game:request-repair', {
+            objectId: id,
+            kind: 'leak',
+            label,
+            pieces,
+            correct: correcta,
+            hint,
+            hideExit: true
         });
     }
 
@@ -106,8 +167,8 @@ export default class Level2Scene extends Phaser.Scene {
     crearEscondites() {
         // Puntos donde Tato se para a buscar (base del árbol / arbusto)
         const puntos = [
-            { x: 110, y: 190 }, { x: 850, y: 190 },
-            { x: 300, y: 215 }, { x: 550, y: 215 }, { x: 750, y: 225 },
+            { x: 110, y: 225 }, { x: 850, y: 225 },
+            { x: 300, y: 225 }, { x: 550, y: 225 }, { x: 750, y: 235 },
             { x: 50, y: 440 },  { x: 910, y: 440 }
         ];
         // Cada herramienta queda en un escondite distinto cada vez que se juega
@@ -116,7 +177,7 @@ export default class Level2Scene extends Phaser.Scene {
         puntos.forEach((p, i) => {
             const e = { ...p, herramienta: orden[i], revisado: false };
             this.zonas.push({
-                x: p.x, y: p.y, r: 60, label: 'Buscar',
+                x: p.x, y: p.y, r: 80, label: 'Buscar', prioridad: 40,
                 activo: () => !e.revisado,
                 usar: () => {
                     e.revisado = true;
@@ -199,8 +260,16 @@ export default class Level2Scene extends Phaser.Scene {
     // =====================================
     crearFugas() {
         // Dos fugas visibles: cada una pide una herramienta distinta
-        this.crearFugaVisible(880, 262, 'key', 'la llave');
-        this.crearFugaVisible(300, 420, 'key1', 'la llave de tubo');
+        this.crearFugaVisible({
+            id: 'fuga-pared', x: 880, y: 262, herramienta: 'key',
+            label: 'Fuga de la pared',
+            hint: 'Esa herramienta no encaja. La tuerca de la pared pide una llave plana.'
+        });
+        this.crearFugaVisible({
+            id: 'fuga-union', x: 300, y: 420, herramienta: 'key1',
+            label: 'Fuga de la unión',
+            hint: 'No sirve. La unión es una pieza redonda: necesitas la llave de tubo.'
+        });
 
         // Fuga enterrada: tile al azar del patio, sin ninguna pista visible
         this.enterrada = {
@@ -212,12 +281,12 @@ export default class Level2Scene extends Phaser.Scene {
         // Excavar: disponible en el patio cuando Tato tiene la pala
         this.zonas.push({
             x: 0, y: 0, r: 0, label: 'Excavar aquí', global: true,
-            activo: () => this.inv.has('shovel') && !this.enterrada.descubierta && this.tato.y > 260,
+            activo: () => this.inv.has('shovel') && !this.enterrada.descubierta && this.tato.y + 60 > 275,
             usar: () => this.excavar()
         });
     }
 
-    crearFugaVisible(x, y, herramienta, nombre) {
+    crearFugaVisible({ id, x, y, herramienta, label, hint }) {
         const charco = this.add.ellipse(x, y + 26, 50, 16, 0x1f8fa8, 0.6).setDepth(1.5);
         this.add.rectangle(x, y, 28, 10, 0x666666).setDepth(2); // tubo
         const gota = this.add.circle(x, y + 6, 4, 0x4cc3e6).setDepth(3);
@@ -227,24 +296,24 @@ export default class Level2Scene extends Phaser.Scene {
         this.zonas.push({
             x, y: y + 15, r: 55, label: 'Reparar',
             activo: () => !fuga.arreglada,
-            usar: () => {
-                if (!this.inv.has(herramienta)) {
-                    this.mostrarMensaje(`Necesitas ${nombre} para esta fuga.`);
-                    return;
+            usar: () => this.abrirKit({
+                id, label, correcta: herramienta, hint,
+                alExito: () => {
+                    fuga.arreglada = true;
+                    tween.stop(); gota.destroy();
+                    this.tweens.add({ targets: charco, alpha: 0, duration: 800 });
+                    this.fugaReparada('Fuga reparada.');
                 }
-                fuga.arreglada = true;
-                tween.stop(); gota.destroy();
-                this.tweens.add({ targets: charco, alpha: 0, duration: 800 });
-                this.fugaReparada('Fuga reparada.');
-            }
+            })
         });
     }
 
     excavar() {
         const e = this.enterrada;
-        const d = Phaser.Math.Distance.Between(this.tato.x, this.tato.y, e.x, e.y);
+        const piesY = this.tato.y + 60;   // los pies de Tato, no su centro
+        const d = Phaser.Math.Distance.Between(this.tato.x, piesY, e.x, e.y);
 
-        if (d < 45) {
+        if (d < 55) {
             e.descubierta = true;
             this.add.rectangle(e.x, e.y, 56, 56, 0x6b4a2f).setDepth(1.6);       // hueco
             this.add.rectangle(e.x, e.y, 56, 12, 0x8a8a8a).setDepth(1.7);       // tubería
@@ -256,18 +325,23 @@ export default class Level2Scene extends Phaser.Scene {
             this.zonas.push({
                 x: e.x, y: e.y, r: 55, label: 'Reparar tubería',
                 activo: () => !e.arreglada,
-                usar: () => {
-                    if (!this.inv.has('pliers')) { this.mostrarMensaje('Necesitas el alicate.'); return; }
-                    e.arreglada = true; tw.stop(); g.destroy();
-                    this.fugaReparada('Fuga enterrada reparada: ahorras ~1.800 L al mes.');
-                }
+                usar: () => this.abrirKit({
+                    id: 'fuga-enterrada',
+                    label: 'Tubería enterrada',
+                    correcta: 'pliers',
+                    hint: 'Esa no. Para ajustar la abrazadera de la tubería necesitas el alicate.',
+                    alExito: () => {
+                        e.arreglada = true; tw.stop(); g.destroy();
+                        this.fugaReparada('Fuga enterrada reparada: ahorras ~1.800 L al mes.');
+                    }
+                })
             });
             return;
         }
 
         // Punto equivocado: pierde una carga
         this.excavaciones--;
-        this.add.rectangle(this.tato.x, this.tato.y + 40, 40, 20, 0x6b4a2f).setDepth(1.6);
+        this.add.rectangle(this.tato.x, this.tato.y + 60, 40, 20, 0x6b4a2f).setDepth(1.6);
         if (this.excavaciones > 0) {
             this.mostrarMensaje(`Aquí no hay tubería. La señal estaba más lejos. Cargas: ${this.excavaciones}`);
         } else {
@@ -286,14 +360,12 @@ export default class Level2Scene extends Phaser.Scene {
     // PERSONAJES
     // =====================================
     crearPersonajes() {
-        const luz = this.add.image(450, 370, 'luz').setDisplaySize(90, 120).setDepth(3);
-        const efrain = this.add.image(670, 370, 'efrain').setDisplaySize(90, 120).setDepth(3);
-        const dog = this.add.image(830, 430, 'dog').setDisplaySize(90, 90).setDepth(3);
+        const luz = this.add.image(450, 370, 'luz').setDisplaySize(150, 170).setDepth(3);
+        const efrain = this.add.image(670, 370, 'efrain').setDisplaySize(150, 170).setDepth(3);
 
         [[luz, 300], [efrain, 600]].forEach(([p, retraso]) => {
             this.tweens.add({ targets: p, y: p.y - 6, duration: 900, ease: 'Sine.easeInOut', yoyo: true, repeat: -1, delay: retraso });
         });
-        this.tweens.add({ targets: dog, y: dog.y - 10, duration: 500, ease: 'Sine.easeInOut', yoyo: true, repeat: -1 });
 
         // Hablar con ellos da pistas
         this.zonas.push({
@@ -344,7 +416,7 @@ export default class Level2Scene extends Phaser.Scene {
     // =====================================
     crearTato() {
         this.tato = this.physics.add.sprite(230, 370, 'tato');
-        this.tato.setDisplaySize(90, 120);
+        this.tato.setDisplaySize(150, 170);
         this.tato.setCollideWorldBounds(true);
         this.tato.body.setAllowGravity(false);
         this.tato.body.setSize(this.tato.width * 0.5, this.tato.height * 0.7);
@@ -404,6 +476,13 @@ export default class Level2Scene extends Phaser.Scene {
     // UPDATE
     // =====================================
     update() {
+        // Con el modal abierto, Tato se queda quieto y no interactúa
+        if (this.modalAbierto) {
+            this.tato.setVelocity(0);
+            this.indicador.setVisible(false);
+            return;
+        }
+
         const v = 200;
         this.tato.setVelocity(0);
         if (this.teclas.arriba.isDown || this.cursors.up.isDown) this.tato.setVelocityY(-v);
@@ -422,7 +501,7 @@ export default class Level2Scene extends Phaser.Scene {
             const d = z.global ? 0 : Phaser.Math.Distance.Between(this.tato.x, this.tato.y + 30, z.x, z.y);
             if (!z.global && d > z.r) continue;
             // Las zonas globales (excavar) tienen la menor prioridad
-            const peso = z.global ? 1000 : d;
+            const peso = z.global ? 1000 : d - (z.prioridad || 0);
             if (peso < mejorD) { mejor = z; mejorD = peso; }
         }
 
@@ -438,9 +517,10 @@ export default class Level2Scene extends Phaser.Scene {
     dibujarSenal() {
         this.senalG.clear();
         if (!this.inv.has('shovel') || this.enterrada.descubierta) return;
-        const d = Phaser.Math.Distance.Between(this.tato.x, this.tato.y, this.enterrada.x, this.enterrada.y);
+        const d = Phaser.Math.Distance.Between(this.tato.x, this.tato.y + 60, this.enterrada.x, this.enterrada.y);
         const s = Phaser.Math.Clamp(1 - d / 300, 0, 1);
         this.senalG.fillStyle(0xffffff, 0.2).fillRect(760, 494, 170, 14);
         this.senalG.fillStyle(s > 0.75 ? 0xc0392b : 0xf2c14e, 1).fillRect(760, 494, 170 * s, 14);
     }
 }
+    
