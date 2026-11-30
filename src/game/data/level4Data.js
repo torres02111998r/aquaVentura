@@ -37,7 +37,7 @@ export const LEVEL4 = {
   cargasDetector: 2,
   piezasKit: {
     empaque: 2,
-    flotador: 2,
+    flotador: 3,
     cinta: 1,
     abrazadera: 0,
   },

@@ -27,7 +27,7 @@ const PLAYER_HEIGHT = 139;
  */
 const PLAYER_STREET_HEIGHT = 60;
 /** Neighbours are slightly shorter than the Inspector but keep his proportions. */
-const NEIGHBOR_HEIGHT = 130;
+const NEIGHBOR_HEIGHT = 155;
 /** Rhythmic squash while walking; feet stay pinned to the floor line. */
 const STEP_SQUASH = 0.012;
 const ORTIZ_ID = "ortiz";
@@ -1505,9 +1505,9 @@ export default class Level4Scene extends Phaser.Scene {
     if (house.id === "efrain") {
       this.buildNeighbor(
         "p_efrain",
-        840,
+        495,
         "¡Buenos días, Inspector! Revise la manguera del patio y el tanque",
-        690,
+        470,
         150,
         320,
         70,
@@ -1759,26 +1759,7 @@ export default class Level4Scene extends Phaser.Scene {
         parts.push(g);
         drip = { x: obj.x + 16, y: obj.y + 12 };
         width = 96;
-      } else if (obj.id === "efr_moto") {
-        const g = this.add.graphics().setDepth(6);
-        g.fillStyle(0x1f2937, 1);
-        g.fillCircle(obj.x - 30, floorY - 18, 17);
-        g.fillCircle(obj.x + 28, floorY - 18, 17);
-        g.fillStyle(0x9ca3af, 1);
-        g.fillCircle(obj.x - 30, floorY - 18, 7);
-        g.fillCircle(obj.x + 28, floorY - 18, 7);
-        g.fillStyle(0x2563eb, 1);
-        g.fillRoundedRect(obj.x - 26, floorY - 52, 56, 24, 8);
-        g.fillStyle(0x1e40af, 1);
-        g.fillRoundedRect(obj.x - 22, floorY - 62, 26, 10, 4);
-        g.lineStyle(4, 0x374151, 1);
-        g.lineBetween(obj.x + 20, floorY - 50, obj.x + 32, floorY - 68);
-        g.lineBetween(obj.x + 24, floorY - 68, obj.x + 42, floorY - 68);
-        g.fillStyle(0x94a3b8, 1);
-        g.fillRoundedRect(obj.x + 54, floorY - 30, 26, 30, 4);
-        g.fillStyle(0x38bdf8, 0.85);
-        g.fillEllipse(obj.x + 67, floorY - 30, 26, 8);
-        parts.push(g);
+
       } else if (obj.id === "efr_tanque") {
         const g = this.add.graphics().setDepth(6);
         g.lineStyle(8, 0x9ca3af, 1);
@@ -1854,7 +1835,7 @@ export default class Level4Scene extends Phaser.Scene {
   /** Etiqueta limpia y charco opcional, sin cuadros prototipo. */
   registerDecorObject(obj, parts, drip, width) {
     const tag = this.add
-      .text(obj.x, obj.y - 26, "", {
+      .text(obj.x, obj.y - 85, "", {
         fontFamily: '"Inter", sans-serif',
         fontSize: "10px",
         fontStyle: "bold",
