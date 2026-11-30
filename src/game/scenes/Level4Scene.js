@@ -26,6 +26,8 @@ const PLAYER_HEIGHT = 139;
  * ~145 px tall), so the Inspector keeps the height the level always used there.
  */
 const PLAYER_STREET_HEIGHT = 60;
+/** Neighbours are slightly shorter than the Inspector but keep his proportions. */
+const NEIGHBOR_HEIGHT = 130;
 /** Rhythmic squash while walking; feet stay pinned to the floor line. */
 const STEP_SQUASH = 0.012;
 const ORTIZ_ID = "ortiz";
@@ -58,6 +60,8 @@ export default class Level4Scene extends Phaser.Scene {
     loadIfMissing("p_inspector", "/assets/portraits/inspector.png");
     loadIfMissing("p_sheet", "/assets/portraits/inspector_sheet.png");
     loadIfMissing("p_luz", "/assets/portraits/luz.png");
+    loadIfMissing("p_efrain", "/assets/portraits/efrain.png");
+    loadIfMissing("p_valentina", "/assets/portraits/valentina.png");
     loadIfMissing("f_cocina", "/assets/furniture/cocina.png");
     loadIfMissing("f_lavamanos", "/assets/furniture/lavamanos.png");
     loadIfMissing("f_inodoro", "/assets/furniture/inodoro.png");
@@ -1454,19 +1458,25 @@ export default class Level4Scene extends Phaser.Scene {
     this.setGroundY(LEVEL4.world.floorY);
 
     const { width, floorY } = LEVEL4.world;
-    const g = this.add.graphics().setDepth(1);
 
-    g.fillStyle(house.wallColor, 1);
-    g.fillRect(0, 0, width, floorY); //esto sirve para que el fondo de la vivienda sea del color de la pared, y no se vea el cielo ni la calle
-    g.fillStyle(0x8a6a46, 1);
-    g.fillRect(0, floorY, width, 540 - floorY);
-    g.lineStyle(3, 0x5a3b22, 1);
-    g.lineBetween(0, floorY, width, floorY);
-
-    g.fillStyle(0x7c4d25, 1);
-    g.fillRoundedRect(EXIT_X - 20, floorY - 64, 40, 64, 4);
-    g.lineStyle(2, 0x3f240e, 1);
-    g.strokeRoundedRect(EXIT_X - 20, floorY - 64, 40, 64, 4);
+    if (house.id === "efrain") {
+      this.drawEfrainPatio();
+    } else if (house.id === "valentina") {
+      this.drawValentinaApartment();
+    } else {
+      const g = this.add.graphics().setDepth(1);
+      g.fillStyle(house.wallColor, 1);
+      g.fillRect(0, 0, width, floorY);
+      g.fillStyle(0x8a6a46, 1);
+      g.fillRect(0, floorY, width, 540 - floorY);
+      g.lineStyle(3, 0x5a3b22, 1);
+      g.lineBetween(0, floorY, width, floorY);
+      g.fillStyle(0x7c4d25, 1);
+      g.fillRoundedRect(EXIT_X - 20, floorY - 64, 40, 64, 4);
+      g.lineStyle(2, 0x3f240e, 1);
+      g.strokeRoundedRect(EXIT_X - 20, floorY - 64, 40, 64, 4);
+      this.houseGroup.add(g);
+    }
 
     const title = this.add
       .text(width / 2, 62, `${house.name.toUpperCase()} · INTERIOR`, {
@@ -1490,40 +1500,434 @@ export default class Level4Scene extends Phaser.Scene {
       .setOrigin(0.5)
       .setDepth(4);
 
-    this.houseGroup.addMultiple([g, title, exitLabel]);
+    this.houseGroup.addMultiple([title, exitLabel]);
 
-    house.objects.forEach((obj) => {
-      const box = this.add
-        .rectangle(obj.x, obj.y, 36, 36, 0x0ea5e9)
-        .setStrokeStyle(2, 0x0f172a)
-        .setDepth(4);
-      const tag = this.add
-        .text(obj.x, obj.y - 26, "", {
-          fontFamily: '"Inter", sans-serif',
-          fontSize: "10px",
-          fontStyle: "bold",
-          color: "#0f172a",
-          backgroundColor: "#ffffffe6",
-          padding: { x: 5, y: 2 },
-        })
-        .setOrigin(0.5)
-        .setDepth(5);
+    if (house.id === "efrain") {
+      this.buildNeighbor(
+        "p_efrain",
+        840,
+        "¡Buenos días, Inspector! Revise la manguera del patio y el tanque",
+        690,
+        150,
+        320,
+        70,
+      );
+      this.buildEfrainObjects(house);
+    } else if (house.id === "valentina") {
+      this.buildNeighbor(
+        "p_valentina",
+        470,
+        "¡Hola! Siento que el baño gotea.",
+        470,
+        140,
+        240,
+        56,
+      );
+      this.buildValentinaObjects(house);
+    } else {
+      house.objects.forEach((obj) => {
+        const box = this.add
+          .rectangle(obj.x, obj.y, 36, 36, 0x0ea5e9)
+          .setStrokeStyle(2, 0x0f172a)
+          .setDepth(4);
+        const tag = this.add
+          .text(obj.x, obj.y - 26, "", {
+            fontFamily: '"Inter", sans-serif',
+            fontSize: "10px",
+            fontStyle: "bold",
+            color: "#0f172a",
+            backgroundColor: "#ffffffe6",
+            padding: { x: 5, y: 2 },
+          })
+          .setOrigin(0.5)
+          .setDepth(5);
 
-      this.houseGroup.addMultiple([box, tag]);
-      const item = { ...obj, box, tag };
-      this.houseInteractables.push(item);
-      this.paintObject(item);
+        this.houseGroup.addMultiple([box, tag]);
+        const item = { ...obj, box, tag };
+        this.houseInteractables.push(item);
+        this.paintObject(item);
+      });
+    }
 
-      // Lo que se ve a simple vista queda identificado al entrar
-      if (!this.isHidden(obj) && !this.identifiedIds.has(obj.id)) {
-        this.identifiedIds.add(obj.id);
-        this.log(`Identificado: ${obj.label} (${obj.litros} L)`);
+    // Lo que se ve a simple vista queda identificado al entrar.
+    this.houseInteractables.forEach((item) => {
+      if (!this.isHidden(item) && !this.identifiedIds.has(item.id)) {
+        this.identifiedIds.add(item.id);
+        this.log(`Identificado: ${item.label} (${item.litros} L)`);
       }
     });
 
     if (resetPlayer) {
       this.player.setPosition(135, floorY);
     }
+  }
+
+  /* ------------------------- Interiores de Don Efraín y Valentina ---------- */
+
+  drawInteriorFloor(g, floorY, color) {
+    const { width } = LEVEL4.world;
+    g.fillStyle(color, 1);
+    g.fillRect(0, floorY, width, 540 - floorY);
+    g.lineStyle(3, 0x5a3b22, 1);
+    g.lineBetween(0, floorY, width, floorY);
+    g.lineStyle(1, 0x000000, 0.1);
+    for (let x = 0; x <= width; x += 64) {
+      g.lineBetween(x, floorY, x - 18, 540);
+    }
+    g.fillStyle(0x7c4d25, 1);
+    g.fillRoundedRect(EXIT_X - 20, floorY - 64, 40, 64, 4);
+    g.lineStyle(2, 0x3f240e, 1);
+    g.strokeRoundedRect(EXIT_X - 20, floorY - 64, 40, 64, 4);
+  }
+
+  drawEfrainPatio() {
+    const { width, floorY } = LEVEL4.world;
+    const g = this.add.graphics().setDepth(1);
+
+    g.fillStyle(0xf7ead6, 1);
+    g.fillRect(0, 0, width, floorY);
+    g.fillStyle(0xe2caa6, 1);
+    g.fillRect(0, floorY - 38, width, 38);
+    g.lineStyle(3, 0xb18a5c, 1);
+    g.lineBetween(0, floorY - 38, width, floorY - 38);
+
+    // Tejas en el borde superior del patio.
+    g.fillStyle(0x8f4326, 1);
+    g.fillRect(0, 0, width, 24);
+    for (let x = -8; x < width + 24; x += 26) {
+      g.fillStyle(0xc97b4a, 1);
+      g.fillRoundedRect(x, 0, 24, 22, 10);
+      g.fillStyle(0xa85e35, 1);
+      g.fillRect(x + 22, 0, 3, 22);
+    }
+
+    // Ventana y puerta del cuarto de servicio.
+    g.fillStyle(0xffffff, 1);
+    g.fillRect(140, 104, 140, 116);
+    g.fillStyle(0xbfe3ff, 1);
+    g.fillRect(147, 111, 126, 102);
+    g.lineStyle(3, 0x8b6a45, 1);
+    g.strokeRect(140, 104, 140, 116);
+    g.lineBetween(210, 104, 210, 220);
+    g.lineBetween(140, 162, 280, 162);
+
+    g.fillStyle(0xb98c5a, 1);
+    g.fillRect(820, 270, 110, 185);
+    g.lineStyle(3, 0x7a5430, 1);
+    g.strokeRect(820, 270, 110, 185);
+    g.fillStyle(0xffd166, 1);
+    g.fillCircle(915, 365, 5);
+
+    this.drawInteriorFloor(g, floorY, 0x9d7a52);
+    this.houseGroup.add(g);
+
+    const service = this.add
+      .text(875, 250, "CUARTO DE SERVICIO", {
+        fontFamily: '"Inter", sans-serif',
+        fontSize: "9px",
+        fontStyle: "bold",
+        color: "#7a5430",
+        backgroundColor: "#ffffffe6",
+        padding: { x: 4, y: 2 },
+      })
+      .setOrigin(0.5)
+      .setDepth(3);
+    this.houseGroup.add(service);
+  }
+
+  drawValentinaApartment() {
+    const { width, floorY } = LEVEL4.world;
+    const g = this.add.graphics().setDepth(1);
+
+    g.fillStyle(0xdbeafe, 1);
+    g.fillRect(0, 0, width, floorY);
+
+    // Azulejos del baño.
+    g.fillStyle(0xf4faff, 1);
+    g.fillRect(230, 120, 540, 180);
+    g.lineStyle(1, 0xb9dcf5, 0.9);
+    for (let x = 230; x <= 770; x += 30) g.lineBetween(x, 120, x, 300);
+    for (let y = 120; y <= 300; y += 30) g.lineBetween(230, y, 770, y);
+
+    // Ventana y cuadros decorativos.
+    g.fillStyle(0xffffff, 1);
+    g.fillRect(112, 124, 96, 108);
+    g.fillStyle(0xbfe3ff, 1);
+    g.fillRect(118, 130, 84, 96);
+    g.lineStyle(3, 0x6b8fb5, 1);
+    g.strokeRect(112, 124, 96, 108);
+    g.lineBetween(160, 124, 160, 232);
+    g.lineBetween(112, 178, 208, 178);
+
+    const frames = [
+      { x: 790, y: 150, color: 0xf59e0b },
+      { x: 875, y: 178, color: 0x34d399 },
+    ];
+    frames.forEach((frame) => {
+      g.fillStyle(0xffffff, 1);
+      g.fillRect(frame.x - 30, frame.y - 34, 60, 68);
+      g.fillStyle(frame.color, 0.8);
+      g.fillRect(frame.x - 24, frame.y - 28, 48, 56);
+      g.lineStyle(3, 0x94a3b8, 1);
+      g.strokeRect(frame.x - 30, frame.y - 34, 60, 68);
+    });
+
+    g.fillStyle(0xbfd6ec, 1);
+    g.fillRect(0, floorY - 30, width, 30);
+    this.drawInteriorFloor(g, floorY, 0xa8bccd);
+    this.houseGroup.add(g);
+  }
+
+  /** Vecino con globo de diálogo breve, apoyado en el mismo suelo que el Inspector. */
+  buildNeighbor(key, x, line, bubbleX, bubbleY, bubbleW, bubbleH) {
+    const { floorY } = LEVEL4.world;
+    const ready = this.textures.exists(key) && !this.failedLoads.has(key);
+
+    if (ready) {
+      const image = this.add.image(x, floorY, key).setOrigin(0.5, 1).setDepth(19);
+      image.setScale(NEIGHBOR_HEIGHT / image.height);
+      this.houseGroup.add(image);
+    } else {
+      const label = this.add
+        .text(x, floorY - 8, key === "p_efrain" ? "Don Efraín" : "Valentina", {
+          fontFamily: '"Inter", sans-serif',
+          fontSize: "13px",
+          fontStyle: "bold",
+          color: "#1557b0",
+          backgroundColor: "#ffffffe6",
+          padding: { x: 6, y: 3 },
+        })
+        .setOrigin(0.5, 1)
+        .setDepth(19);
+      this.houseGroup.add(label);
+    }
+
+    const bubble = this.add.graphics().setDepth(21);
+    bubble.fillStyle(0xfff7cc, 0.98);
+    bubble.fillRoundedRect(bubbleX, bubbleY, bubbleW, bubbleH, 10);
+    bubble.fillTriangle(
+      bubbleX + 24,
+      bubbleY + bubbleH - 1,
+      bubbleX + 44,
+      bubbleY + bubbleH - 1,
+      bubbleX + 28,
+      bubbleY + bubbleH + 14,
+    );
+    bubble.lineStyle(2, 0x1557b0, 0.85);
+    bubble.strokeRoundedRect(bubbleX, bubbleY, bubbleW, bubbleH, 10);
+
+    const text = this.add
+      .text(bubbleX + bubbleW / 2, bubbleY + bubbleH / 2, line, {
+        fontFamily: '"Inter", sans-serif',
+        fontSize: "11px",
+        color: "#0f172a",
+        align: "center",
+        wordWrap: { width: bubbleW - 22 },
+      })
+      .setOrigin(0.5)
+      .setDepth(22);
+    this.houseGroup.addMultiple([bubble, text]);
+  }
+
+  buildEfrainObjects(house) {
+    const { floorY } = LEVEL4.world;
+    house.objects.forEach((obj) => {
+      const parts = [];
+      let drip = null;
+      let width = 70;
+
+      if (obj.id === "efr_manguera") {
+        const g = this.add.graphics().setDepth(6);
+        g.fillStyle(0x6b7280, 1);
+        g.fillRect(obj.x - 34, obj.y - 34, 8, 72);
+        g.fillStyle(0x1557b0, 1);
+        g.fillCircle(obj.x - 10, obj.y - 12, 26);
+        g.lineStyle(3, 0x0b3a7a, 1);
+        g.strokeCircle(obj.x - 10, obj.y - 12, 26);
+        g.lineStyle(2, 0x93c5fd, 0.9);
+        g.strokeCircle(obj.x - 10, obj.y - 12, 16);
+        g.fillStyle(0xef4444, 1);
+        g.fillRect(obj.x + 16, obj.y - 22, 20, 6);
+        g.fillStyle(0x9ca3af, 1);
+        g.fillRect(obj.x + 20, obj.y - 16, 6, 10);
+        g.lineStyle(6, 0x1d4ed8, 0.95);
+        g.beginPath();
+        g.moveTo(obj.x + 6, obj.y + 4);
+        g.lineTo(obj.x + 26, obj.y + 20);
+        g.lineTo(obj.x + 18, floorY - 8);
+        g.strokePath();
+        parts.push(g);
+        drip = { x: obj.x + 16, y: obj.y + 12 };
+        width = 96;
+      } else if (obj.id === "efr_moto") {
+        const g = this.add.graphics().setDepth(6);
+        g.fillStyle(0x1f2937, 1);
+        g.fillCircle(obj.x - 30, floorY - 18, 17);
+        g.fillCircle(obj.x + 28, floorY - 18, 17);
+        g.fillStyle(0x9ca3af, 1);
+        g.fillCircle(obj.x - 30, floorY - 18, 7);
+        g.fillCircle(obj.x + 28, floorY - 18, 7);
+        g.fillStyle(0x2563eb, 1);
+        g.fillRoundedRect(obj.x - 26, floorY - 52, 56, 24, 8);
+        g.fillStyle(0x1e40af, 1);
+        g.fillRoundedRect(obj.x - 22, floorY - 62, 26, 10, 4);
+        g.lineStyle(4, 0x374151, 1);
+        g.lineBetween(obj.x + 20, floorY - 50, obj.x + 32, floorY - 68);
+        g.lineBetween(obj.x + 24, floorY - 68, obj.x + 42, floorY - 68);
+        g.fillStyle(0x94a3b8, 1);
+        g.fillRoundedRect(obj.x + 54, floorY - 30, 26, 30, 4);
+        g.fillStyle(0x38bdf8, 0.85);
+        g.fillEllipse(obj.x + 67, floorY - 30, 26, 8);
+        parts.push(g);
+      } else if (obj.id === "efr_tanque") {
+        const g = this.add.graphics().setDepth(6);
+        g.lineStyle(8, 0x9ca3af, 1);
+        g.lineBetween(obj.x - 22, obj.y + 6, obj.x - 22, floorY);
+        g.lineStyle(6, 0x6b7280, 1);
+        g.lineBetween(obj.x + 22, obj.y + 6, obj.x + 46, obj.y + 6);
+        g.lineBetween(obj.x + 46, obj.y + 6, obj.x + 46, floorY);
+        g.fillStyle(0x38bdf8, 1);
+        g.fillRoundedRect(obj.x - 30, obj.y - 26, 60, 46, 10);
+        g.lineStyle(3, 0x0369a1, 1);
+        g.strokeRoundedRect(obj.x - 30, obj.y - 26, 60, 46, 10);
+        g.lineStyle(2, 0xe0f2fe, 0.9);
+        g.lineBetween(obj.x - 28, obj.y - 8, obj.x + 28, obj.y - 8);
+        g.lineBetween(obj.x - 28, obj.y + 8, obj.x + 28, obj.y + 8);
+        parts.push(g);
+        drip = { x: obj.x + 4, y: obj.y + 18 };
+        width = 66;
+      } else {
+        parts.push(this.drawPipeFixture(obj.x, obj.y));
+        if (obj.kind === "overflow" || obj.kind === "leak") {
+          drip = { x: obj.x, y: obj.y };
+        }
+      }
+
+      this.registerDecorObject(obj, parts, drip, width);
+    });
+  }
+
+  drawPipeFixture(x, y) {
+    const g = this.add.graphics().setDepth(6);
+    g.lineStyle(8, 0x9ca3af, 1);
+    g.lineBetween(x - 20, y - 20, x - 20, y + 50);
+    g.lineBetween(x - 20, y - 20, x + 18, y - 20);
+    g.fillStyle(0x1557b0, 1);
+    g.fillRoundedRect(x - 4, y - 12, 30, 24, 6);
+    this.houseGroup.add(g);
+    return g;
+  }
+
+  buildValentinaObjects(house) {
+    const { floorY } = LEVEL4.world;
+    house.objects.forEach((obj) => {
+      const isShower = obj.id === "val_ducha";
+      const key = isShower ? "f_ducha" : "f_inodoro";
+      const height = isShower ? 132 : 104;
+      const ready = this.textures.exists(key) && !this.failedLoads.has(key);
+
+      if (ready) {
+        const image = this.add
+          .image(obj.x, floorY, key)
+          .setOrigin(0.5, 1)
+          .setDepth(10);
+        image.setScale(height / image.height);
+        this.houseGroup.add(image);
+      } else {
+        const g = this.add.graphics().setDepth(10);
+        g.fillStyle(0xf8fafc, 1);
+        g.fillRoundedRect(obj.x - height * 0.4, floorY - height, height * 0.8, height, 12);
+        g.lineStyle(2, 0x94a3b8, 1);
+        g.strokeRoundedRect(obj.x - height * 0.4, floorY - height, height * 0.8, height, 12);
+        this.houseGroup.add(g);
+      }
+
+      this.registerDecorObject(
+        obj,
+        [],
+        { x: obj.x, y: obj.y },
+        isShower ? 100 : 82,
+      );
+    });
+  }
+
+  /** Etiqueta limpia y charco opcional, sin cuadros prototipo. */
+  registerDecorObject(obj, parts, drip, width) {
+    const tag = this.add
+      .text(obj.x, obj.y - 26, "", {
+        fontFamily: '"Inter", sans-serif',
+        fontSize: "10px",
+        fontStyle: "bold",
+        color: "#0f172a",
+        backgroundColor: "#ffffffe6",
+        padding: { x: 5, y: 2 },
+      })
+      .setOrigin(0.5)
+      .setDepth(13);
+    this.houseGroup.addMultiple([...parts, tag]);
+
+    let puddle = null;
+    if (drip) {
+      const dripY = LEVEL4.world.floorY - 2;
+      puddle = this.add
+        .ellipse(drip.x, dripY, width, 14, 0x38bdf8, 0.32)
+        .setDepth(11)
+        .setVisible(false);
+      this.tweens.add({
+        targets: puddle,
+        alpha: { from: 0.2, to: 0.44 },
+        duration: 1600,
+        yoyo: true,
+        repeat: -1,
+        ease: "Sine.easeInOut",
+      });
+      this.houseGroup.add(puddle);
+    }
+
+    const item = {
+      ...obj,
+      tag,
+      puddle,
+      dripY: LEVEL4.world.floorY - 2,
+      dripX: drip?.x ?? obj.x,
+      dripFromY: drip?.y ?? obj.y,
+    };
+    this.houseInteractables.push(item);
+    this.paintObject(item);
+  }
+
+  /** Gotas de los interiores decorados, mientras el punto siga pendiente. */
+  updateDecorDrips(delta) {
+    const decorated =
+      this.viewMode === "house" &&
+      ["efrain", "valentina"].includes(this.activeHouse?.id);
+    if (!decorated) return;
+    this.decorDripAccum = (this.decorDripAccum ?? 0) + delta;
+    if (this.decorDripAccum < 520) return;
+    this.decorDripAccum = 0;
+
+    this.houseInteractables.forEach((item) => {
+      if (!item.puddle || !item.puddle.visible) return;
+      const drop = this.add
+        .ellipse(
+          item.dripX + Phaser.Math.Between(-8, 8),
+          item.dripFromY + 5,
+          4,
+          9,
+          0x38bdf8,
+          0.9,
+        )
+        .setDepth(12);
+      this.houseGroup.add(drop);
+      this.tweens.add({
+        targets: drop,
+        y: item.dripY,
+        alpha: 0,
+        duration: Phaser.Math.Between(650, 900),
+        ease: "Quad.easeIn",
+        onComplete: () => drop.destroy(),
+      });
+    });
   }
 
   /* ------------------------------------ Casa Ortiz · casa de muñecas 2 pisos */
@@ -2533,6 +2937,7 @@ export default class Level4Scene extends Phaser.Scene {
 
     this.animateNeedles(time);
     this.updateOrtizDrips(delta);
+    this.updateDecorDrips(delta);
 
     if (this.guideArrow && this.guideArrow.visible) {
       this.guideArrow.y = this.guideBaseY + Math.sin(time * 0.008) * 6;
