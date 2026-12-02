@@ -110,6 +110,10 @@ export const TATO_LINES = {
   goMeter: 'Todo listo. Vuelve al medidor y confirma que la aguja está quieta.',
   failed: 'Se agotaron las herramientas y aún queda la fuga enterrada sin reparar. Misión incompleta.',
   detectorRecovered: '¡Buena decisión! El detector recupera una carga.',
+  fase1: 'Paso 1: busca bajo los árboles y arbustos. Ahí escondí las herramientas.',
+  fase2: 'Paso 2: completa las tareas del patio y atrapa el agua de la lavadora.',
+  fase3: 'Paso 3: usa el detector con [D] y la pala donde la señal sea más fuerte.',
+  fase4: 'Paso 4: revisa el medidor. Si la aguja está quieta, el patio quedó listo.',
 };
 
 /** Líneas de Luz (plantas). */

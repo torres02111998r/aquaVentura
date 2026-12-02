@@ -69,6 +69,11 @@ export default class Level2Scene extends Phaser.Scene {
     this.derrotaEmitida = false;       // evita emitir la derrota más de una vez
     this.grifo = { x: 60, y: 250 };
 
+    // Ritmo de pasos y goteo (audio)
+    this.stepAccum = 0;
+    this.dripAccum = 0;
+    this.fase = undefined;
+
     // Estado de misiones
     this.misiones = MISIONES.map((m) => ({
       ...m,
@@ -118,8 +123,12 @@ export default class Level2Scene extends Phaser.Scene {
     this.crearTato();
     this.crearMedidor();
     this.crearHUD();
+    this.crearGuia();
     this.conectarModal();
     this.conectarEventosExternos();
+
+    // Estado inicial del HUD (objetivo de la fase 1, detector y kit).
+    this.verificarFase();
 
     // Manguera gasta 1 L/s
     this.time.addEvent({
@@ -155,15 +164,29 @@ export default class Level2Scene extends Phaser.Scene {
   // EVENTOS EXTERNOS (desde React)
   // =====================================
   conectarEventosExternos() {
-    this.onEstimateSubmitted = ({ litros }) => {
-      this.estimacionJugador = Math.round(litros);
-      this.say('Tato', `${TATO_LINES.afterEstimate} (Dijiste: ${this.estimacionJugador} L/día)`);
+    // EstimateModal entrega un número; algunos HUD antiguos mandan { estimate }.
+    // Normalizamos siempre para no mostrar "NaN L/día".
+    this.onEstimateSubmitted = (payload) => {
+      const crudo =
+        typeof payload === 'number'
+          ? payload
+          : payload?.liters ?? payload?.litros ?? payload?.estimate;
+      const litros = Math.round(Number(crudo) || LEVEL2.estimacionReal);
+
+      this.estimacionJugador = litros;
+      this.say('Tato', `${TATO_LINES.afterEstimate} (Dijiste: ${litros} L/día)`);
+      this.actualizarHUD();
     };
 
+    // Botón DETECTOR del HUD lateral: mismo camino que la tecla D.
+    this.onDetectorRequest = () => this.usarDetector();
+
     EventBus.on('level2:estimate-submitted', this.onEstimateSubmitted);
+    EventBus.on('game:detector-request', this.onDetectorRequest);
 
     this.events.once('shutdown', () => {
       EventBus.off('level2:estimate-submitted', this.onEstimateSubmitted);
+      EventBus.off('game:detector-request', this.onDetectorRequest);
     });
   }
 
@@ -295,12 +318,15 @@ export default class Level2Scene extends Phaser.Scene {
     const idsHerramientas = HERRAMIENTAS_INVENTARIO.map((h) => h.id);
     const orden = Phaser.Utils.Array.Shuffle([...idsHerramientas]);
 
+    this.escondites = [];
+
     puntos.forEach((p, i) => {
       // Solo se crean escondites mientras queden herramientas por repartir.
       const herramienta = orden[i];
       if (!herramienta) return;
 
       const e = { ...p, herramienta, revisado: false };
+      this.escondites.push(e);
       this.zonas.push({
         x: p.x,
         y: p.y,
@@ -350,9 +376,11 @@ export default class Level2Scene extends Phaser.Scene {
       key: 'sirve para la fuga de la pared',
       key1: 'sirve para la fuga de la unión',
     };
+    SoundFX.playRepair();
     this.mostrarMensaje(
       `Encontraste ${herramienta.name}${util[herramientaId] ? ': ' + util[herramientaId] : ''}.`
     );
+    this.actualizarHUD();
   }
 
   // =====================================
@@ -423,6 +451,9 @@ export default class Level2Scene extends Phaser.Scene {
   // FUGAS
   // =====================================
   crearFugas() {
+    // Fugas con goteo audible (se desactivan al repararlas).
+    this.fugasAudio = [];
+
     // Fugas visibles (pared y unión) — se reparan con herramientas del inventario
     FUGAS_VISIBLES.forEach((f) => this.crearFugaVisible(f));
 
@@ -447,6 +478,8 @@ export default class Level2Scene extends Phaser.Scene {
     const gota = this.add.circle(x, y + 6, 4, 0x4cc3e6).setDepth(3);
     const tween = this.tweens.add({ targets: gota, y: y + 28, alpha: 0, duration: 700, repeat: -1 });
     const fuga = { arreglada: false };
+    const audio = { x, y: y + 20, activa: true };
+    this.fugasAudio.push(audio);
 
     this.zonas.push({
       x,
@@ -462,9 +495,11 @@ export default class Level2Scene extends Phaser.Scene {
           hint,
           alExito: () => {
             fuga.arreglada = true;
+            audio.activa = false;
             tween.stop();
             gota.destroy();
             this.tweens.add({ targets: charco, alpha: 0, duration: 800 });
+            SoundFX.playRepair();
             this.fugaReparada('Fuga reparada.');
           },
         }),
@@ -474,6 +509,7 @@ export default class Level2Scene extends Phaser.Scene {
   excavar() {
     const e = this.enterrada;
     const piesY = this.tato.y;
+    SoundFX.playValve();
     const d = Phaser.Math.Distance.Between(this.tato.x, piesY, e.x, e.y);
 
     if (d < 55) {
@@ -534,6 +570,7 @@ export default class Level2Scene extends Phaser.Scene {
     // La abrazadera del kit se consume al sellar la fuga enterrada.
     this.piezasKit.abrazadera = Math.max(0, (this.piezasKit.abrazadera ?? 0) - 1);
     this.emitirEstadoKit();
+    SoundFX.playRepair();
     this.say('Tato', TATO_LINES.allRepaired);
     this.verificarVictoria();
 
@@ -550,10 +587,7 @@ export default class Level2Scene extends Phaser.Scene {
 
   /** Emite el estado del kit para que el store refleje piezas y pérdidas. */
   emitirEstadoKit() {
-    EventBus.emit('game:state', {
-      piezasKit: { ...this.piezasKit },
-      piezasPerdidas: this.piezasPerdidas,
-    });
+    this.emitirEstado();
   }
 
   // =====================================
@@ -723,6 +757,7 @@ export default class Level2Scene extends Phaser.Scene {
 
     // Todo arreglado: aguja quieta
     this.medidorVerificado = true;
+    SoundFX.playMeterStop();
     this.say('Tato', TATO_LINES.goMeter);
     this.verificarVictoria();
   }
@@ -744,6 +779,7 @@ export default class Level2Scene extends Phaser.Scene {
 
     this.cargasDetector--;
     this.detectorActivo = true;
+    SoundFX.playDetector();
 
     // Mostrar señal visual durante 10 segundos
     this.mostrarMensaje('Detector activo. Barrí el patio: la barra indica cercanía.', 10000);
@@ -850,6 +886,7 @@ export default class Level2Scene extends Phaser.Scene {
     }
 
     this.mostrarMensaje(`Elegiste: ${opcion.texto}`, 3000);
+    SoundFX.playRepair();
     this.actualizarHUD();
 
     // Puede ser la última tarea: comprobar victoria en el siguiente tick,
@@ -897,6 +934,7 @@ export default class Level2Scene extends Phaser.Scene {
       tarea.completada = true;
       this.modalAbierto = false;
       this.mostrarMensaje(`Atrapaste ${Math.round(litrosAtrapados)} L de agua reutilizable.`, 3000);
+      SoundFX.playRepair();
       this.actualizarHUD();
       this.verificarVictoria();
     });
@@ -1059,12 +1097,12 @@ export default class Level2Scene extends Phaser.Scene {
   crearHUD() {
     this.add.rectangle(480, 509, 960, 62, 0x12303a).setDepth(9);
 
-    // Slots de inventario (4 herramientas)
+    // Slots de inventario (4 herramientas). El resto del estado vive en el HUD
+    // de React: no duplicamos texto crudo sobre el canvas.
     this.slots = HERRAMIENTAS_INVENTARIO.map((h, i) =>
       this.add.image(40 + i * 56, 509, h.id).setDisplaySize(38, 38).setDepth(10).setTint(0x000000).setAlpha(0.35)
     );
 
-    this.estado = this.add.text(440, 488, '', { fontFamily: 'Arial', fontSize: '15px', color: '#ffffff' }).setDepth(10);
     this.senalG = this.add.graphics().setDepth(10);
 
     this.mensaje = this.add.text(480, 12, '', {
@@ -1086,13 +1124,169 @@ export default class Level2Scene extends Phaser.Scene {
     }).setOrigin(0.5, 1).setDepth(11).setVisible(false);
   }
 
-  actualizarHUD() {
-    const tareasCompletadas = this.misiones.filter((m) => m.completada).length;
-    const tareasConReutilizar = this.misiones.filter((m) => m.completada && m.metodoElegido === 'reutilizar').length;
+  // =====================================
+  // FASES, OBJETIVO Y GUÍA VISUAL
+  // =====================================
+  tareasCompletadas() {
+    return this.misiones.filter((m) => m.completada).length;
+  }
 
-    this.estado.setText(
-      `Fugas: ${this.fugasArregladas}/${FUGAS_VISIBLES.length + 1}  Tareas: ${tareasCompletadas}/${this.misiones.length}  Reutilizó: ${tareasConReutilizar}/3\nAgua usada: ${this.litros} L  Detector: ${this.cargasDetector}/${LEVEL2.detectorCharges}  Abrazaderas: ${this.piezasKit.abrazadera}`
-    );
+  faseActual() {
+    const esconditesPendientes = this.escondites?.some((e) => !e.revisado);
+    if (esconditesPendientes) return 1;
+
+    const tareasPendientes = this.misiones.filter(
+      (m) => ['moto', 'plantas', 'piso', 'lavadora'].includes(m.id) && !m.completada,
+    ).length;
+    if (tareasPendientes > 0) return 2;
+
+    if (!this.enterrada.arreglada) return 3;
+
+    return 4;
+  }
+
+  objetivoActual() {
+    switch (this.faseActual()) {
+      case 1:
+        return '1. Recoge herramientas bajo árboles y arbustos';
+      case 2:
+        return '2. Completa las 3 tareas del patio y atrapa agua de la lavadora';
+      case 3:
+        return '3. Usa el Detector y la pala para hallar la fuga enterrada';
+      default:
+        return '4. Revisa el Medidor para confirmar 0 fugas';
+    }
+  }
+
+  crearGuia() {
+    const anillo = this.add.circle(0, 0, 26, 0xf2c14e, 0.12).setStrokeStyle(2, 0xf2c14e, 0.85);
+    const flecha = this.add
+      .text(0, -18, '▼', {
+        fontFamily: 'Arial',
+        fontSize: '22px',
+        fontStyle: 'bold',
+        color: '#f2c14e',
+        stroke: '#12303a',
+        strokeThickness: 4,
+      })
+      .setOrigin(0.5, 1);
+
+    this.guia = this.add.container(0, 0, [anillo, flecha]).setDepth(30).setVisible(false);
+
+    this.tweens.add({
+      targets: flecha,
+      y: -26,
+      duration: 620,
+      yoyo: true,
+      repeat: -1,
+      ease: 'Sine.easeInOut',
+    });
+    this.tweens.add({
+      targets: anillo,
+      scale: 1.25,
+      alpha: 0.45,
+      duration: 900,
+      yoyo: true,
+      repeat: -1,
+      ease: 'Sine.easeInOut',
+    });
+  }
+
+  /** Objetivo activo de la fase actual, para el marcador flotante. */
+  objetivoGuia() {
+    const fase = this.faseActual();
+
+    if (fase === 1) {
+      const pendientes = (this.escondites ?? []).filter((e) => !e.revisado);
+      if (pendientes.length === 0) return null;
+      return pendientes.reduce((mejor, e) => {
+        const d = Phaser.Math.Distance.Between(this.tato.x, this.tato.y, e.x, e.y);
+        return !mejor || d < mejor.d ? { ...e, d } : mejor;
+      }, null);
+    }
+
+    if (fase === 2) {
+      const pendiente = this.misiones.find(
+        (m) => ['moto', 'plantas', 'piso', 'lavadora'].includes(m.id) && !m.completada,
+      );
+      if (!pendiente) return null;
+      const zona = this.zonas.find((z) => z.label === this.etiquetaTarea(pendiente.id));
+      return zona ? { x: zona.x, y: zona.y } : null;
+    }
+
+    if (fase === 3) {
+      // No delatamos el punto exacto de la fuga enterrada: guiamos a las fugas
+      // visibles que falten o al centro del patio si solo queda la oculta.
+      const visibles = (this.fugasAudio ?? []).filter((f) => f.activa);
+      if (visibles.length > 0) {
+        return visibles.reduce((mejor, f) => {
+          const d = Phaser.Math.Distance.Between(this.tato.x, this.tato.y, f.x, f.y);
+          return !mejor || d < mejor.d ? { ...f, d } : mejor;
+        }, null);
+      }
+      if (this.enterrada.descubierta) {
+        return { x: this.enterrada.x, y: this.enterrada.y };
+      }
+      return { x: 480, y: 340 };
+    }
+
+    return { x: 900, y: 240 }; // Medidor
+  }
+
+  etiquetaTarea(id) {
+    switch (id) {
+      case 'moto':
+        return 'Lavar la moto';
+      case 'plantas':
+        return 'Regar las plantas';
+      case 'piso':
+        return 'Fregar el patio';
+      default:
+        return 'Atrapar agua';
+    }
+  }
+
+  actualizarGuia() {
+    if (!this.guia) return;
+    const objetivo = this.objetivoGuia();
+    if (!objetivo) {
+      this.guia.setVisible(false);
+      return;
+    }
+    this.guia.setPosition(objetivo.x, objetivo.y - 52).setVisible(true);
+  }
+
+  /** Detecta el cambio de fase: aviso de Tato + sincronización del HUD. */
+  verificarFase() {
+    const fase = this.faseActual();
+    if (this.fase === fase) return;
+
+    const primeraVez = this.fase === undefined;
+    this.fase = fase;
+    this.actualizarGuia();
+    this.actualizarHUD();
+
+    if (!primeraVez) {
+      const linea = TATO_LINES[`fase${fase}`];
+      if (linea) this.say('Tato', linea);
+    }
+  }
+
+  /** Estado que consume el HUD de React (objetivo, detector y kit). */
+  emitirEstado() {
+    EventBus.emit('game:state', {
+      objetivo: this.objetivoActual(),
+      detectorCargas: this.cargasDetector,
+      detectorActive: this.detectorActivo,
+      piezasKit: { ...this.piezasKit },
+      piezasPerdidas: this.piezasPerdidas,
+      tareasConReutilizar: this.contarTareasConReutilizar(),
+      perdidaDiaria: this.enterrada.arreglada ? 0 : LEVEL2.totalLeakPerDay,
+    });
+  }
+
+  actualizarHUD() {
+    this.emitirEstado();
   }
 
   mostrarMensaje(texto, ms = 3500) {
@@ -1208,6 +1402,7 @@ export default class Level2Scene extends Phaser.Scene {
       this.tato.setVelocity(0);
       this.stopWalk();
       this.indicador.setVisible(false);
+      this.guia?.setVisible(false);
       return;
     }
 
@@ -1234,12 +1429,23 @@ export default class Level2Scene extends Phaser.Scene {
       this.stepPhase += delta * 0.017;
       this.tato.setScale(scale, scale * (1 + Math.sin(this.stepPhase) * STEP_SQUASH));
       this.playWalk();
+
+      // Pasos: mismo ritmo que el Nivel 1.
+      this.stepAccum += delta;
+      if (this.stepAccum >= 290) {
+        this.stepAccum = 0;
+        SoundFX.playStep();
+      }
     } else {
+      this.stepAccum = 0;
       this.stopWalk();
     }
 
     this.dibujarManguera();
     this.dibujarSenal();
+    this.actualizarGuia();
+    this.verificarFase();
+    this.actualizarGoteo(delta);
 
     // Detector con tecla D
     if (Phaser.Input.Keyboard.JustDown(this.keyD)) {
@@ -1268,10 +1474,33 @@ export default class Level2Scene extends Phaser.Scene {
     }
   }
 
+  /** Goteo audible de las fugas activas, con volumen según cercanía. */
+  actualizarGoteo(delta) {
+    this.dripAccum += delta;
+    if (this.dripAccum < 850) return;
+    this.dripAccum = 0;
+
+    const fugas = (this.fugasAudio ?? []).filter((f) => f.activa);
+    if (!this.enterrada.arreglada) {
+      fugas.push({ x: this.enterrada.x, y: this.enterrada.y });
+    }
+    if (fugas.length === 0) return;
+
+    let mejor = Infinity;
+    for (const f of fugas) {
+      const d = Phaser.Math.Distance.Between(this.tato.x, this.tato.y, f.x, f.y);
+      if (d < mejor) mejor = d;
+    }
+    if (mejor > 320) return;
+
+    SoundFX.playDrip(0.012 + 0.085 * (1 - mejor / 320));
+  }
+
   // Barra "frío y caliente" para detector/pala
   dibujarSenal() {
     this.senalG.clear();
-    if (!this.inv.has('shovel') || this.enterrada.descubierta) return;
+    const puedeBarrer = this.detectorActivo || this.inv.has('shovel');
+    if (!puedeBarrer || this.enterrada.descubierta) return;
     const d = Phaser.Math.Distance.Between(this.tato.x, this.tato.y, this.enterrada.x, this.enterrada.y);
     const s = Phaser.Math.Clamp(1 - d / 300, 0, 1);
     this.senalG.fillStyle(0xffffff, 0.2).fillRect(760, 494, 170, 14);

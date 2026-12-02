@@ -132,19 +132,30 @@ export default function PhaserGame() {
 
     const onNeighbor = (open) => setNeighborOpen(Boolean(open));
     EventBus.on("level3:neighbor", onNeighbor);
-    const onMessage = (payload) => setMessage(payload);
+    const onMessage = (payload) => {
+      setMessage(payload);
+      // En el Nivel 2 la radio lateral muestra la última línea de Tato.
+      if (nivelActual === 2 && payload?.speaker === "Tato" && payload?.text) {
+        patchGame({ tatoMessage: payload.text });
+      }
+    };
     const onState = (payload) =>
       patchGame({
         ...(payload.perdidaDiaria !== undefined
           ? { perdidaDiaria: payload.perdidaDiaria }
           : {}),
-        ...(payload.cargasDetector !== undefined
-          ? { cargasDetector: payload.cargasDetector }
+        ...(payload.detectorCargas !== undefined ||
+        payload.cargasDetector !== undefined
+          ? { cargasDetector: payload.detectorCargas ?? payload.cargasDetector }
           : {}),
         ...(payload.detectorActive !== undefined
           ? { detectorActive: payload.detectorActive }
           : {}),
-        ...(payload.missionText ? { missionText: payload.missionText } : {}),
+        ...(payload.objetivo
+          ? { missionText: payload.objetivo }
+          : payload.missionText
+            ? { missionText: payload.missionText }
+            : {}),
         ...(payload.estrellas !== undefined
           ? { estrellasNivel: payload.estrellas }
           : {}),
@@ -211,7 +222,14 @@ export default function PhaserGame() {
     EventBus.emit("level1:estimate-submitted", { liters });
   };
 
-  const handleL2Estimate = (liters) => {
+  const handleL2Estimate = (payload) => {
+    // EstimateModal entrega un número; aceptamos también { estimate } / { liters }.
+    const crudo =
+      typeof payload === "number"
+        ? payload
+        : payload?.estimate ?? payload?.liters ?? payload?.litros;
+    const liters = Math.round(Number(crudo) || 60);
+
     setEstimacionJugador(liters);
     setL2EstimateOpen(false);
     EventBus.emit("level2:estimate-submitted", { liters });
