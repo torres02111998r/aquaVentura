@@ -6,6 +6,7 @@ import Level3Scene from '../game/scenes/Level3Scene';
 import Level4Scene from '../game/scenes/Level4Scene';
 import { EventBus } from '../game/EventBus';
 import { TATO_LINES } from '../game/data/level1Data';
+import { LEVEL2, TATO_LINES as TATO_LINES_L2 } from '../game/data/level2Data';
 import { SoundFX } from './utils/SoundFX';
 import { useGameStore } from '../store/useGameStore';
 import RepairKitModal from '../components/modals/RepairKitModal';
@@ -19,6 +20,7 @@ const SPEAKER_IDS = {
   hernan: 'hernan',
   mateo: 'mateo',
   efrain: 'efrain',
+  'don efrain': 'efrain',
   valentina: 'valentina',
 };
 
@@ -43,13 +45,15 @@ export default function PhaserGame() {
     (state) => state.setEstimacionJugador,
   );
 
-  const [message, setMessage] = useState({
-    speaker: "Tato",
-    text: TATO_LINES.intro,
-  });
+  const [message, setMessage] = useState(() => ({
+    speaker: 'Tato',
+    text: nivelActual === 2 ? TATO_LINES_L2.intro : TATO_LINES.intro,
+  }));
   const [neighborOpen, setNeighborOpen] = useState(false);
   const [l1EstimateOpen, setL1EstimateOpen] = useState(false);
   const [l1Failed, setL1Failed] = useState(null);
+  const [l2EstimateOpen, setL2EstimateOpen] = useState(false);
+  const [l2Failed, setL2Failed] = useState(null);
 
   const HOUSE_STATUS = {
     pending: { text: "Pendiente", cls: "bg-red-100 text-red-700" },
@@ -85,18 +89,17 @@ export default function PhaserGame() {
     setL4Challenges([]);
     setL1EstimateOpen(false);
     setL1Failed(null);
+    setL2EstimateOpen(false);
+    setL2Failed(null);
+    setMessage({
+      speaker: 'Tato',
+      text: nivelActual === 2 ? TATO_LINES_L2.intro : TATO_LINES.intro,
+    });
   }
 
   useEffect(() => {
     const parent = parentRef.current;
     if (!parent) return undefined;
-
-    let scenes = [Level1Scene];
-    if (nivelActual === 2) {
-      scenes = [Level2Scene];
-    } else if (nivelActual === 4) {
-      scenes = [Level4Scene];
-    }
 
     const game = new Phaser.Game({
       type: Phaser.AUTO,
@@ -132,13 +135,31 @@ export default function PhaserGame() {
     const onMessage = (payload) => setMessage(payload);
     const onState = (payload) =>
       patchGame({
-        perdidaDiaria: payload.perdidaDiaria,
-        cargasDetector: payload.cargasDetector,
-        detectorActive: payload.detectorActive,
+        ...(payload.perdidaDiaria !== undefined
+          ? { perdidaDiaria: payload.perdidaDiaria }
+          : {}),
+        ...(payload.cargasDetector !== undefined
+          ? { cargasDetector: payload.cargasDetector }
+          : {}),
+        ...(payload.detectorActive !== undefined
+          ? { detectorActive: payload.detectorActive }
+          : {}),
         ...(payload.missionText ? { missionText: payload.missionText } : {}),
+        ...(payload.estrellas !== undefined
+          ? { estrellasNivel: payload.estrellas }
+          : {}),
+        ...(payload.piezasPerdidas !== undefined
+          ? { piezasPerdidas: payload.piezasPerdidas }
+          : {}),
+        ...(payload.tareasConReutilizar !== undefined
+          ? { tareasConReutilizar: payload.tareasConReutilizar }
+          : {}),
+        ...(payload.piezasKit ? { piezasKit: payload.piezasKit } : {}),
       });
     const onL1Estimate = () => setL1EstimateOpen(true);
+    const onL2Estimate = () => setL2EstimateOpen(true);
     const onL1Failed = (payload) => setL1Failed(payload ?? { reason: "kit" });
+    const onL2Failed = (payload) => setL2Failed(payload ?? { reason: "kit" });
     const onComplete = () => setScreen("LEVEL_SUMMARY");
     const onExit = () => setScreen("MAP");
     const onL4Summary = (payload) => {
@@ -154,7 +175,9 @@ export default function PhaserGame() {
     EventBus.on("game:exit", onExit);
     EventBus.on("level4:summary", onL4Summary);
     EventBus.on("level1:estimate-request", onL1Estimate);
+    EventBus.on("level2:estimate-request", onL2Estimate);
     EventBus.on("game:level1-failed", onL1Failed);
+    EventBus.on("game:level2-failed", onL2Failed);
 
     return () => {
       EventBus.off("level3:neighbor", onNeighbor);
@@ -164,7 +187,9 @@ export default function PhaserGame() {
       EventBus.off("game:exit", onExit);
       EventBus.off("level4:summary", onL4Summary);
       EventBus.off("level1:estimate-request", onL1Estimate);
+      EventBus.off("level2:estimate-request", onL2Estimate);
       EventBus.off("game:level1-failed", onL1Failed);
+      EventBus.off("game:level2-failed", onL2Failed);
       game.destroy(true);
       gameRef.current = null;
     };
@@ -184,6 +209,25 @@ export default function PhaserGame() {
     setEstimacionJugador(liters);
     setL1EstimateOpen(false);
     EventBus.emit("level1:estimate-submitted", { liters });
+  };
+
+  const handleL2Estimate = (liters) => {
+    setEstimacionJugador(liters);
+    setL2EstimateOpen(false);
+    EventBus.emit("level2:estimate-submitted", { liters });
+  };
+
+  const handleL2Retry = () => {
+    resetLevel();
+    setL2Failed(null);
+    setL2EstimateOpen(false);
+    setRunId((r) => r + 1);
+  };
+
+  const handleL2Exit = () => {
+    setL2Failed(null);
+    setL2EstimateOpen(false);
+    setScreen("MAP");
   };
 
   const handleL1Retry = () => {
@@ -545,6 +589,15 @@ export default function PhaserGame() {
         />
       )}
 
+      {l2EstimateOpen && nivelActual === 2 && (
+        <EstimateModal
+          initialValue={estimacionJugador}
+          onConfirm={handleL2Estimate}
+          title={`Nivel 2 · ${LEVEL2.name}`}
+          question={`¿Cuántos litros crees que se pierden en el patio por la fuga oculta?`}
+        />
+      )}
+
       {l1Failed && nivelActual === 1 && (
         <div
           className="fixed inset-0 z-50 grid place-items-center bg-[#03142b]/75 p-4 backdrop-blur-sm"
@@ -576,6 +629,46 @@ export default function PhaserGame() {
               <button
                 type="button"
                 onClick={handleL1Retry}
+                className="cursor-pointer rounded-full bg-av-yellow px-4 py-2 font-body text-xs font-bold text-[#1557B0] shadow transition-[filter] hover:brightness-105 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-av-yellow"
+              >
+                Reintentar nivel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {l2Failed && nivelActual === 2 && (
+        <div
+          className="fixed inset-0 z-50 grid place-items-center bg-[#03142b]/75 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="l2-failed-title"
+        >
+          <div className="w-full max-w-sm rounded-2xl border-2 border-av-blue-deep bg-white p-4 text-av-blue-deep shadow-2xl">
+            <p className="m-0 font-display text-xs text-[#0E76A8] uppercase">
+              Misión incompleta · Nivel 2
+            </p>
+            <h2 id="l2-failed-title" className="mt-1 mb-2 font-display text-lg">
+              Se agotaron los recursos
+            </h2>
+            <p className="m-0 font-body text-xs leading-snug text-av-blue-deep/85">
+              {l2Failed.reason === "detector"
+                ? "No quedan cargas del detector y la fuga enterrada sigue oculta."
+                : "No quedan abrazaderas en el kit y la fuga enterrada sigue sin reparar."}{" "}
+              Queda la fuga principal por resolver.
+            </p>
+            <div className="mt-4 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={handleL2Exit}
+                className="cursor-pointer rounded-full border-2 border-[#1557B0] px-4 py-2 font-body text-xs font-bold text-[#1557B0] transition-colors hover:bg-av-blue/10 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-av-yellow"
+              >
+                Volver al mapa
+              </button>
+              <button
+                type="button"
+                onClick={handleL2Retry}
                 className="cursor-pointer rounded-full bg-av-yellow px-4 py-2 font-body text-xs font-bold text-[#1557B0] shadow transition-[filter] hover:brightness-105 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-av-yellow"
               >
                 Reintentar nivel

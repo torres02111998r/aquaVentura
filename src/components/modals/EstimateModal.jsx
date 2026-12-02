@@ -3,12 +3,17 @@ import { ArrowRight } from "lucide-react";
 import CharacterAvatar from "../common/CharacterAvatar";
 
 /**
- * Narrative estimate gate for Level 1.
+ * Narrative estimate gate for Level 1 and Level 2.
  *
  * Rendered conditionally so it remounts with a fresh value every time it opens
  * (avoids syncing props to state inside an effect).
  */
-export default function EstimateModal({ initialValue = 80, onConfirm }) {
+export default function EstimateModal({
+  initialValue = 80,
+  onConfirm,
+  title = 'Nivel 1 · La casa Ortiz',
+  question = '¿Cuánta agua se pierde por día?',
+}) {
   const [value, setValue] = useState(String(initialValue));
 
   const liters = Number(value) || 0;
@@ -31,13 +36,13 @@ export default function EstimateModal({ initialValue = 80, onConfirm }) {
           <CharacterAvatar id="luz" name="Luz" size="lg" ring />
           <div className="min-w-0">
             <p className="m-0 font-body text-[0.58rem] font-bold tracking-[0.14em] text-[#0E76A8] uppercase">
-              Estimación previa
+              {title}
             </p>
             <h2
               id="estimate-modal-title"
               className="mt-0.5 mb-0 font-display text-base leading-tight"
             >
-              ¿Cuánta agua se pierde por día?
+              {question}
             </h2>
           </div>
         </div>

@@ -58,6 +58,10 @@ export const LEVEL_1_STATE = {
 const cloneLevelState = () => ({
   ...LEVEL_1_STATE,
   piezasKit: { ...LEVEL_1_STATE.piezasKit },
+  /** Stars computed by the level scene for the summary (reset every run). */
+  estrellasNivel: 0,
+  /** Level 2: tasks where the player reused water. */
+  tareasConReutilizar: 0,
 });
 
 const clampLevel = (nivel) => Math.min(Math.max(Math.trunc(nivel), 1), TOTAL_LEVELS);
