@@ -83,7 +83,7 @@ crean archivos `.css` por componente ni por pantalla.
 El proyecto es una SPA estática: `npm run build` genera `dist/`, que es lo que
 se publica. No hay backend ni variables de entorno.
 
-- **URL de producción**: `https://<pendiente-de-publicar>.vercel.app`
+- **URL de producción**: `https://aqua-ventura-six.vercel.app/`
   <!-- Reemplazar por la URL real del proyecto en Vercel. -->
 - **Repositorio**: <https://github.com/torres02111998r/aquaVentura>
 
